@@ -5,6 +5,9 @@ Keys:
   j = junk (not the product: people, screens, random objects, noise)
   b = too blurry or too dark to judge
   d = duplicate of an image already kept
+  a = usable, but has drawn marks on it (text like "NOT OK", circles, boxes, arrows)
+      -> kept out of the test set, since the marks give the answer away
+Exact byte-for-byte duplicates are marked 'duplicate' automatically and not shown.
   u = undo last decision     q = quit (progress is saved; run again to resume)
 
     python scripts/triage.py --audit work/audit/audit.csv --out work/triage.csv
@@ -21,8 +24,9 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import read_image  # noqa: E402
 
-KEYS = {ord("k"): "keep", ord("j"): "junk", ord("b"): "blurry", ord("d"): "duplicate"}
-WIN = "triage  (k keep | j junk | b blurry | d duplicate | u undo | q quit)"
+KEYS = {ord("k"): "keep", ord("j"): "junk", ord("b"): "blurry", ord("d"): "duplicate",
+        ord("a"): "annotated"}
+WIN = "triage  (k keep | a has drawn marks | j junk | b blurry | d duplicate | u undo | q quit)"
 
 
 def fit(img, max_w=1400, max_h=850):
@@ -44,6 +48,9 @@ def main():
     out = Path(args.out)
     done = pd.read_csv(out) if out.exists() else pd.DataFrame(columns=["path", "decision"])
     decided = dict(zip(done["path"], done["decision"]))
+    if "exact_dup_of" in audit:
+        for _, r in audit[audit["exact_dup_of"].fillna("") != ""].iterrows():
+            decided.setdefault(r["path"], "duplicate")
     todo = [r for _, r in audit.iterrows() if r["path"] not in decided]
     history: list[str] = []
     print(f"{len(decided)} already decided, {len(todo)} to go.")

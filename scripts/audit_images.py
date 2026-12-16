@@ -86,8 +86,10 @@ def main():
         s = 1024 / max(h, w)
         small = cv2.resize(img, (max(1, int(w * s)), max(1, int(h * s))), interpolation=cv2.INTER_AREA) if s < 1 else img
         gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
-        faces = face_det.detectMultiScale(gray, 1.1, 6, minSize=(40, 40)) if face_det else []
-        bodies = body_det.detectMultiScale(gray, 1.1, 6, minSize=(80, 80)) if body_det else []
+        # Strict settings: round, textured parts (gears, flanges) easily fool this detector.
+        fmin = max(40, int(min(gray.shape[:2]) * 0.12))
+        faces = face_det.detectMultiScale(gray, 1.1, 10, minSize=(fmin, fmin)) if face_det else []
+        bodies = []  # the upper-body detector fired on too many parts to be useful
         row.update({
             "width": w, "height": h,
             "blur_score": float(cv2.Laplacian(gray, cv2.CV_64F).var()),
@@ -188,7 +190,7 @@ def main():
     print(f"blur cutoff (bottom {args.blur_percentile:.0f}%) : {blur_cut:.1f}")
     print(f"no flags                 : {int((df['flags'] == '').sum())}")
     print(f"\nWrote {out / 'audit.csv'} and {out / 'audit.html'} (open the HTML in a browser).")
-    print("Flags are suggestions. Confirm them with triage.py.")
+    print("Flags are suggestions. Confirm them with triage.py ('person?' in particular is often wrong).")
 
 
 if __name__ == "__main__":
