@@ -109,6 +109,8 @@ def load_ai(pred_path):
     if not pred_path:
         return {}
     df = pd.read_csv(pred_path)
+    if "box_info" in df:
+        df = df[df["box_info"] != "missing"]  # results with no saved boxes can't be scored
     out = {}
     for _, g in df.groupby("row_id"):  # later rows overwrite earlier ones for the same image
         name = str(g["image_name"].iloc[0]).strip().lower()

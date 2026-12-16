@@ -52,6 +52,8 @@ def main():
             cv2.rectangle(img, p0, p1, (0, 0, 255), t)
             cv2.putText(img, str(int(b.box_idx)), (p0[0] + 3, p0[1] + 12 * t), cv2.FONT_HERSHEY_SIMPLEX,
                         0.4 * t, (0, 0, 255), max(1, t // 2), cv2.LINE_AA)
+        if "box_info" in g and g["box_info"].iloc[0] == "missing":
+            continue
         verdict = g["defect"].iloc[0]
         conf = g["confidence"].iloc[0]
         txt = f"AI defect={verdict} conf={conf} boxes={len(boxes)} row={row_id}"

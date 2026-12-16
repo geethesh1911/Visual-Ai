@@ -90,7 +90,7 @@ def main():
                 "feedback": r[fb_col] if fb_col else None}
         if boxes is None:
             stats["no_box_info"] += 1
-            out_rows.append({**base, "box_idx": None})
+            out_rows.append({**base, "box_info": "missing", "box_idx": None})
             continue
         clean = [c for c in (clean_box(b) for b in boxes) if c]
         stats["dropped_invalid_boxes"] += len(boxes) - len(clean)
@@ -102,9 +102,10 @@ def main():
         elif defect:
             stats["defect_true_no_boxes"] += 1
         if not clean:
-            out_rows.append({**base, "box_idx": None})
+            out_rows.append({**base, "box_info": "empty", "box_idx": None})
         for k, b in enumerate(clean):
-            out_rows.append({**base, "box_idx": k, "x0": b[0], "y0": b[1], "x1": b[2], "y1": b[3]})
+            out_rows.append({**base, "box_info": "boxes", "box_idx": k,
+                             "x0": b[0], "y0": b[1], "x1": b[2], "y1": b[3]})
 
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)

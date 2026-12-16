@@ -36,6 +36,11 @@ def load_labels(path):
 
 def load_pred_csv(path, pick):
     df = pd.read_csv(path)
+    if "box_info" in df:
+        n_missing = df.loc[df["box_info"] == "missing", "row_id"].nunique()
+        df = df[df["box_info"] != "missing"]
+        if n_missing:
+            print(f"[note] {n_missing} AI results have no box information saved; they are left out.")
     out, dup = {}, 0
     for row_id, g in df.groupby("row_id", sort=True):
         name = str(g["image_name"].iloc[0]).strip().lower()
