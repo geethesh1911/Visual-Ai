@@ -25,6 +25,8 @@ Put outputs in `work/` (already git-ignored; never commit data or results).
 | 4 | `draw_predictions.py` | Draws the AI's boxes on the images so you can look at them. |
 | 5 | `label_boxes.py` | You draw tight reference boxes (with zoom). |
 | 6 | `evaluate_boxes.py` | Scores AI boxes (or a second annotator) against the reference. |
+| – | `box_stats.py` | Box size and edge statistics; boxes on junk images. No reference needed. |
+| – | `rate_boxes.py` | One-key ratings of the AI boxes: `basic` mode (on/off the part) or `qa` mode (good/loose/wrong/false alarm/missed). |
 
 ```bash
 python scripts/audit_images.py --images data/site1 data/site2 --out work/audit
