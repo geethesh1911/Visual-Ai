@@ -1,0 +1,8 @@
+work/
+data/
+*.zip
+*.xlsx
+*.csv
+*.jsonl
+.venv/
+__pycache__/
