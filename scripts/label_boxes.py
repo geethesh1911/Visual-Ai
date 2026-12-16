@@ -126,6 +126,8 @@ def main():
     ap.add_argument("--sample", type=int, default=0, help="label a random subset of this size (0 = all)")
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--pred", help="predictions.csv, enables the p key to show AI boxes")
+    ap.add_argument("--only-with-pred", action="store_true",
+                    help="label only images that have an AI result in --pred (so every label can be scored)")
     ap.add_argument("--ignore-exif", action="store_true")
     args = ap.parse_args()
 
@@ -134,6 +136,13 @@ def main():
         paths = sorted(Path(p) for p in t.loc[t["decision"] == "keep", "path"])
     else:
         paths = find_images(args.images)
+    ai = load_ai(args.pred)
+    if args.only_with_pred:
+        if not ai:
+            sys.exit("--only-with-pred needs --pred work/predictions.csv")
+        before = len(paths)
+        paths = [p for p in paths if p.name.lower() in ai]
+        print(f"{len(paths)} of {before} kept images have an AI result.")
     random.Random(args.seed).shuffle(paths)
     if args.sample:
         paths = paths[: args.sample]
@@ -147,7 +156,6 @@ def main():
                 done.add(json.loads(line)["path"])
     todo = [p for p in paths if str(p) not in done]
     print(f"{len(done)} already labelled, {len(todo)} to go -> {out}")
-    ai = load_ai(args.pred)
 
     cv2.namedWindow(WIN, cv2.WINDOW_AUTOSIZE)
     with out.open("a", encoding="utf-8") as f:
