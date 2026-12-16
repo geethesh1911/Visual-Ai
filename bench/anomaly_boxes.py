@@ -81,8 +81,15 @@ class Featurizer:
         return f, (gh, gw)
 
 
-def nn_dist(f, bank):
-    return (1 - (f @ bank.T).max(dim=1).values).numpy()
+def nn_dist(f, bank, chunk=2048):
+    """1 - max cosine similarity to the bank, in chunks to bound memory."""
+    out = torch.empty(f.shape[0])
+    for i in range(0, f.shape[0], chunk):
+        best = torch.full((min(chunk, f.shape[0] - i),), -1.0)
+        for j in range(0, bank.shape[0], 32768):
+            best = torch.maximum(best, (f[i:i + chunk] @ bank[j:j + 32768].T).max(dim=1).values)
+        out[i:i + chunk] = 1 - best
+    return out.numpy()
 
 
 def to_map(d, grid, sigma=2.0, out=512):
