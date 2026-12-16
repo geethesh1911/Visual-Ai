@@ -6,3 +6,6 @@ data/
 *.jsonl
 .venv/
 __pycache__/
+bench_work/
+bench_data/
+*.npy
