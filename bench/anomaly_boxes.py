@@ -31,15 +31,28 @@ STD = np.array([0.229, 0.224, 0.225], np.float32)
 
 
 class Featurizer:
-    def __init__(self, name="facebook/dinov2-small", side=448, tile=0):
+    def __init__(self, name="facebook/dinov2-small", side=448, tile=0, layers=None, clahe=False):
         self.model = AutoModel.from_pretrained(name).eval()
+        self.layers = layers  # e.g. [6, 9]: concatenate these hidden layers instead of the last one
+        self.clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)) if clahe else None
         self.side = side
         self.tile = tile  # >0: cut into square tiles of `side` px (at this scale: short side -> tile*side)
         self.patch = self.model.config.patch_size
 
     def load(self, path):
         img = cv2.imread(path, cv2.IMREAD_COLOR)
+        if self.clahe is not None:  # equalise local contrast on lightness only
+            lab = cv2.cvtColor(img, cv2.COLOR_BGR2LAB)
+            lab[..., 0] = self.clahe.apply(lab[..., 0])
+            img = cv2.cvtColor(lab, cv2.COLOR_LAB2BGR)
         return cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+
+    def embed(self, x):
+        """Patch tokens (N, D) from the last layer or a concatenation of chosen layers."""
+        if not self.layers:
+            return self.model(pixel_values=x).last_hidden_state[0, 1:]
+        hs = self.model(pixel_values=x, output_hidden_states=True).hidden_states
+        return torch.cat([torch.nn.functional.normalize(hs[l][0, 1:], dim=-1) for l in self.layers], dim=-1)
 
     @torch.no_grad()
     def __call__(self, rgb):
@@ -58,13 +71,13 @@ class Featurizer:
         gh, gw = max(t, round(h * s / p)), max(t, round(w * s / p))
         x = cv2.resize(rgb, (gw * p, gh * p), interpolation=cv2.INTER_AREA)
         x = ((x.astype(np.float32) / 255 - MEAN) / STD).transpose(2, 0, 1)
-        out = torch.zeros(gh, gw, self.model.config.hidden_size)
+        out = torch.zeros(gh, gw, self.model.config.hidden_size * (len(self.layers) if self.layers else 1))
         ys = list(range(0, gh - t + 1, t)) + ([gh - t] if gh % t else [])
         xs = list(range(0, gw - t + 1, t)) + ([gw - t] if gw % t else [])
         for y in ys:
             for x0 in xs:
                 crop = x[:, y * p:(y + t) * p, x0 * p:(x0 + t) * p][None]
-                f = self.model(pixel_values=torch.from_numpy(np.ascontiguousarray(crop))).last_hidden_state[0, 1:]
+                f = self.embed(torch.from_numpy(np.ascontiguousarray(crop)))
                 out[y:y + t, x0:x0 + t] = f.reshape(t, t, -1)
         f = torch.nn.functional.normalize(out.reshape(gh * gw, -1), dim=-1)
         return f, (gh, gw)
@@ -76,7 +89,7 @@ class Featurizer:
         gh, gw = max(1, round(h * s / self.patch)), max(1, round(w * s / self.patch))
         x = cv2.resize(rgb, (gw * self.patch, gh * self.patch), interpolation=cv2.INTER_AREA)
         x = ((x.astype(np.float32) / 255 - MEAN) / STD).transpose(2, 0, 1)[None]
-        out = self.model(pixel_values=torch.from_numpy(x)).last_hidden_state[0, 1:]
+        out = self.embed(torch.from_numpy(x))
         f = torch.nn.functional.normalize(out, dim=-1)
         return f, (gh, gw)
 
@@ -112,12 +125,22 @@ def boxes_from_map(m, thr, min_frac=0.0005, max_boxes=5):
     return [c[1] for c in cand[:max_boxes]]
 
 
-def augment(rgb):
-    """Rotations / flips of a reference: handheld parts arrive in any orientation."""
+def augment(rgb, geo=True, light=False):
+    """Variants of a good reference added to the memory bank.
+    geo:   rotations / flip (handheld parts arrive in any orientation)
+    light: darker, brighter and flatter/harsher contrast versions (lighting varies by photo)"""
     yield rgb
-    for k in (1, 2, 3):
-        yield np.ascontiguousarray(np.rot90(rgb, k))
-    yield np.ascontiguousarray(rgb[:, ::-1])
+    if geo:
+        for k in (1, 2, 3):
+            yield np.ascontiguousarray(np.rot90(rgb, k))
+        yield np.ascontiguousarray(rgb[:, ::-1])
+    if light:
+        x = rgb.astype(np.float32) / 255
+        for g in (0.5, 2.0):  # gamma: brighter / darker
+            yield (np.clip(x ** g, 0, 1) * 255).astype(np.uint8)
+        m = x.mean()
+        for c in (0.6, 1.5):  # contrast around the mean
+            yield (np.clip((x - m) * c + m, 0, 1) * 255).astype(np.uint8)
 
 
 def main():
@@ -128,7 +151,10 @@ def main():
     ap.add_argument("--side", type=int, default=448)
     ap.add_argument("--tile", type=int, default=0, help="tiles across the short side (0 = no tiling)")
     ap.add_argument("--n-ref", type=int, default=4)
-    ap.add_argument("--no-aug", action="store_true")
+    ap.add_argument("--no-aug", action="store_true", help="no rotation/flip variants of references")
+    ap.add_argument("--light-aug", action="store_true", help="add lighting variants of references")
+    ap.add_argument("--clahe", action="store_true", help="local contrast normalisation of all images")
+    ap.add_argument("--layers", help="comma-separated hidden layers to concatenate, e.g. 6,9")
     ap.add_argument("--rel", type=float, default=0.5, help="peak rule: keep pixels >= rel*max")
     ap.add_argument("--q", type=float, default=0.999, help="calibrated rule: quantile of good-reference scores")
     ap.add_argument("--margin", type=float, default=1.1)
@@ -137,8 +163,9 @@ def main():
     a = ap.parse_args()
 
     items = [json.loads(l) for l in open(a.manifest) if l.strip()][: a.limit]
-    fz = Featurizer(a.model, a.side, a.tile)
-    tag = a.tag or f"dino_{a.model.split('-')[-1]}_{a.side}{'_t'+str(a.tile) if a.tile else ''}_k{a.n_ref}{'' if a.no_aug else '_aug'}"
+    layers = [int(v) for v in a.layers.split(",")] if a.layers else None
+    fz = Featurizer(a.model, a.side, a.tile, layers, a.clahe)
+    tag = a.tag or f"dino_{a.model.split('-')[-1]}_{a.side}{'_t'+str(a.tile) if a.tile else ''}_k{a.n_ref}{'' if a.no_aug else '_aug'}{'_light' if a.light_aug else ''}{'_clahe' if a.clahe else ''}{'_L'+a.layers.replace(',','-') if a.layers else ''}"
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
     f_cal = open(out / f"{tag}_calibrated.jsonl", "w")
     f_peak = open(out / f"{tag}_peak.jsonl", "w")
@@ -152,7 +179,7 @@ def main():
             feats = []
             for r in it["refs"][: a.n_ref]:
                 rgb = fz.load(r)
-                feats.append([fz(x)[0] for x in ([rgb] if a.no_aug else augment(rgb))])
+                feats.append([fz(x)[0] for x in augment(rgb, not a.no_aug, a.light_aug)])
             banks[key] = torch.cat([f for fs in feats for f in fs])
             # leave-one-out on the references: how far are good patches from other good images?
             scores = []
