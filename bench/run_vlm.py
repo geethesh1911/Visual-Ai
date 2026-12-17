@@ -13,6 +13,8 @@ Variants (--variant):
   grid       like app, with a labelled 10x10 grid drawn on the test image
   zoom       app, then a second call per box on a crop around it to tighten it
   yx1000     like app, in Gemini's native box format [ymin, xmin, ymax, xmax] 0-1000
+  tiles      no reference; the image is cut into overlapping square tiles along its long
+             side, each tile is asked separately, boxes are mapped back (more pixels per defect)
   select     candidate boxes from the anomaly map (--candidates jsonl) are drawn
              and numbered on the image; the model only picks the real defects.
              Boxes then come from the candidates (pixel-precise), not from the model.
@@ -156,6 +158,26 @@ def run_item(cl, it, a, cands):
     if refs:
         content.append({"type": "text", "text": f"The first {len(refs)} image(s) show GOOD parts of the same type, for reference only."})
         content += [cl.image(r) for r in refs]
+    if a.variant == "tiles":
+        h, w = img.shape[:2]
+        side = min(h, w)
+        n = max(1, int(np.ceil((max(h, w) / side - 0.15) / 0.85)))
+        step = (max(h, w) - side) / max(1, n - 1) if n > 1 else 0
+        boxes, raws = [], []
+        for k in range(n):
+            o = int(round(k * step))
+            crop = img[:, o:o + side] if w >= h else img[o:o + side, :]
+            c2 = [{"type": "text", "text": "TARGET image (a section of a larger part):"}, cl.image(crop),
+                  {"type": "text", "text": "Find every defect on the TARGET image. " + FMT_FLOAT}]
+            t2, _ = cl.ask(c2)
+            raws.append(t2)
+            j2 = parse(t2)
+            for q in (to_norm(j2.get("boxes"), 1.0) if j2 else []):
+                if w >= h:
+                    boxes.append([(o + q[0] * side) / w, q[1], (o + q[2] * side) / w, q[3]])
+                else:
+                    boxes.append([q[0], (o + q[1] * side) / h, q[2], (o + q[3] * side) / h])
+        return {"boxes": boxes, "raw": " || ".join(r or "" for r in raws)}
     if a.variant == "select":
         cb = cands.get(it["id"], [])
         if not cb:
@@ -211,7 +233,7 @@ def run_item(cl, it, a, cands):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--manifest", required=True)
-    ap.add_argument("--variant", default="app", choices=["app", "noref", "int1000", "yx1000", "grid", "zoom", "select"])
+    ap.add_argument("--variant", default="app", choices=["app", "noref", "int1000", "yx1000", "grid", "zoom", "tiles", "select"])
     ap.add_argument("--candidates", help="jsonl of candidate boxes for --variant select")
     ap.add_argument("--out", required=True)
     ap.add_argument("--n-ref", type=int, default=1)
