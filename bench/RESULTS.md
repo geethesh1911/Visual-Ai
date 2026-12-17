@@ -121,6 +121,23 @@ Maverick, 90 metal images, vs no-reference single image: mIoU 0.138 -> 0.106, AC
 model boxes something on almost every tile (looseness 6.2x). Negative result: tiling needs
 a model that reliably answers "no defect here".
 
+## Side finding: the anomaly map as a defect / no-defect gate
+
+Image score = map peak minus map median. Good vs defective test images:
+
+| Dataset | Variant | AUROC | false alarms on good at 90% defect recall |
+|---|---|---|---|
+| sheet_metal (90 defective / 24 good) | dinov2-small | 0.869 | 50% |
+| | small + lighting variants | 0.901 | 54% |
+| | **dinov2-base** | **0.947** | **12%** |
+| VisA PCB (200 / 100) | dinov2-small | 0.830 | 45% |
+| | small + lighting variants | 0.833 | 41% |
+| | **dinov2-base** | **0.844** | **35%** |
+
+For scale only (different images): the production app flags 93% of good parts at 86% recall.
+Only 24 good metal images, so the metal numbers are rough. Suggests a cheap gate before
+the VLM could cut false alarms substantially; worth testing on company images.
+
 ## Not yet run
 
 GPT-5.2 / GPT-6.2 (needs an API token): `app`, `int1000`, `grid`, `zoom`, `select` variants,
