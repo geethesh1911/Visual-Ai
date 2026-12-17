@@ -220,6 +220,7 @@ def main():
     ap.add_argument("--reasoning", help="reasoning_effort, e.g. none / low / medium / high")
     ap.add_argument("--max-tokens", type=int, default=4000)
     ap.add_argument("--no-schema", action="store_true")
+    ap.add_argument("--stop-after-429", type=int, default=4, help="stop after this many rate-limit errors in a row")
     ap.add_argument("--min-interval", type=float, default=0, help="seconds to wait before each call")
     ap.add_argument("--limit", type=int)
     ap.add_argument("--only-defective", action="store_true", help="box accuracy only: skip good images")
@@ -233,18 +234,26 @@ def main():
         for l in open(a.candidates):
             p = json.loads(l); cands[p["id"]] = p.get("boxes", [])
     done = set()
-    if Path(a.out).exists():  # resume
-        done = {json.loads(l)["id"] for l in open(a.out) if l.strip()}
+    if Path(a.out).exists():  # resume: keep successful rows, retry failed ones
+        ok = [l for l in open(a.out) if l.strip() and "error" not in json.loads(l)]
+        open(a.out, "w").writelines(ok)
+        done = {json.loads(l)["id"] for l in ok}
     cl = Client(a)
+    streak = 0
     with open(a.out, "a") as f:
         for i, it in enumerate(items):
             if it["id"] in done:
                 continue
             try:
                 r = run_item(cl, it, a, cands)
+                streak = 0
             except Exception as e:  # keep going; failed calls are scored as no box
                 r = {"boxes": [], "error": str(e)[:300]}
+                streak = streak + 1 if "429" in str(e) else 0
             f.write(json.dumps({"id": it["id"], **r}) + "\n"); f.flush()
+            if streak >= a.stop_after_429:
+                print(f"stopping: {streak} rate-limit errors in a row (quota). Re-run later to resume.", flush=True)
+                break
             print(f"{i+1}/{len(items)} {it['id']} boxes={len(r['boxes'])}{' ERROR '+r['error'][:80] if 'error' in r else ''}", flush=True)
 
 
