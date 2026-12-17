@@ -115,6 +115,12 @@ mIoU 0.140 -> 0.247), but the two do not stack: base+light vs small+light is a t
 both datasets (paired CIs span 0). Chosen finder: **dinov2-small + rotations + lighting
 variants** (cheapest of the equals). CLAHE: mixed (helps one dataset, hurts the other) -> dropped.
 
+Tiling (`tiles`: wide metal image cut into overlapping square tiles, each asked separately),
+Maverick, 90 metal images, vs no-reference single image: mIoU 0.138 -> 0.106, ACC@0.5
+12.2% -> 3.3% (paired CI -0.156..-0.022). Per-defect recall rose (0.044 -> 0.101), but the
+model boxes something on almost every tile (looseness 6.2x). Negative result: tiling needs
+a model that reliably answers "no defect here".
+
 ## Not yet run
 
 GPT-5.2 / GPT-6.2 (needs an API token): `app`, `int1000`, `grid`, `zoom`, `select` variants,
