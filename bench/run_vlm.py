@@ -12,6 +12,7 @@ Variants (--variant):
   int1000    like app, but integer coordinates 0-1000
   grid       like app, with a labelled 10x10 grid drawn on the test image
   zoom       app, then a second call per box on a crop around it to tighten it
+  yx1000     like app, in Gemini's native box format [ymin, xmin, ymax, xmax] 0-1000
   select     candidate boxes from the anomaly map (--candidates jsonl) are drawn
              and numbered on the image; the model only picks the real defects.
              Boxes then come from the candidates (pixel-precise), not from the model.
@@ -41,6 +42,10 @@ FMT_INT = ('Answer with JSON only: {"defect": true|false, "boxes": [[x0, y0, x1,
            "where coordinates are integers from 0 to 1000 relative to the TARGET image width/height "
            "(0 = left/top, 1000 = right/bottom). Draw one tight box around each separate defect; "
            "do not box the whole part. If there is no defect, return an empty list.")
+
+FMT_YX = ('Answer with JSON only: a list [{"box_2d": [ymin, xmin, ymax, xmax], "label": "defect type"}, ...] '
+          "with integer coordinates 0-1000 relative to the TARGET image. One tight box per separate defect; "
+          "do not box the whole part. Return [] if there is no defect.")
 
 SCHEMA = {"type": "json_schema", "json_schema": {"name": "boxes", "strict": True, "schema": {
     "type": "object", "additionalProperties": False, "required": ["defect", "boxes"],
@@ -96,6 +101,8 @@ class Client:
         if schema and not self.a.no_schema:
             body["response_format"] = SCHEMA
         for attempt in range(4):
+            if self.a.min_interval:
+                time.sleep(self.a.min_interval)  # free-tier rate limits
             r = requests.post(self.url, headers={"Authorization": f"Bearer {self.key}"}, json=body, timeout=300)
             if r.status_code in (429, 500, 502, 503, 504):
                 time.sleep(5 * 2 ** attempt); continue
@@ -142,6 +149,8 @@ def run_item(cl, it, a, cands):
     img = cv2.imread(it["image"])
     refs = [cv2.imread(r) for r in it["refs"][: a.n_ref]] if a.variant != "noref" else []
     fmt, scale = (FMT_INT, 1000.0) if a.variant == "int1000" else (FMT_FLOAT, 1.0)
+    if a.variant == "yx1000":
+        fmt = FMT_YX
     target = draw_grid(img) if a.variant == "grid" else img
     content = []
     if refs:
@@ -162,6 +171,14 @@ def run_item(cl, it, a, cands):
     content.append({"type": "text", "text": "TARGET image" + (" (yellow grid lines are labelled with their 0-1 position)" if a.variant == "grid" else "") + ":"})
     content.append(cl.image(target))
     content.append({"type": "text", "text": "Find every defect on the TARGET image. " + fmt})
+    if a.variant == "yx1000":
+        txt, use = cl.ask(content, schema=False)
+        boxes = []
+        for m in re.finditer(r'"box_2d"\s*:\s*\[([^\]]+)\]', txt or ""):
+            v = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", m.group(1))][:4]
+            if len(v) == 4:
+                boxes.append([v[1] / 1000, v[0] / 1000, v[3] / 1000, v[2] / 1000])
+        return {"boxes": boxes, "raw": txt, "usage": use}
     txt, use = cl.ask(content)
     j = parse(txt)
     boxes = to_norm(j.get("boxes"), scale) if j else []
@@ -194,7 +211,7 @@ def run_item(cl, it, a, cands):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--manifest", required=True)
-    ap.add_argument("--variant", default="app", choices=["app", "noref", "int1000", "grid", "zoom", "select"])
+    ap.add_argument("--variant", default="app", choices=["app", "noref", "int1000", "yx1000", "grid", "zoom", "select"])
     ap.add_argument("--candidates", help="jsonl of candidate boxes for --variant select")
     ap.add_argument("--out", required=True)
     ap.add_argument("--n-ref", type=int, default=1)
@@ -203,6 +220,7 @@ def main():
     ap.add_argument("--reasoning", help="reasoning_effort, e.g. none / low / medium / high")
     ap.add_argument("--max-tokens", type=int, default=4000)
     ap.add_argument("--no-schema", action="store_true")
+    ap.add_argument("--min-interval", type=float, default=0, help="seconds to wait before each call")
     ap.add_argument("--limit", type=int)
     ap.add_argument("--only-defective", action="store_true", help="box accuracy only: skip good images")
     a = ap.parse_args()

@@ -48,6 +48,40 @@ ACC@0.5 13.4%, AD-Copilot-7B (industrial-tuned) 35.9%.
    should cover several lighting conditions.
 6. Qwen3-VL-2B on CPU: >10 min/image and repetitive box output. Local VLM tests need a GPU.
 
+## Round 2: real VLMs (Databricks trial endpoints) and finder variants
+
+Real VLM boxes, then anomaly-map tightening (PCB: 60 defective, 15 per board; sheet metal: 90).
+VLM prompt = target + 1 good reference, boxes as 0-1 floats, unless noted.
+
+| Method | PCB mIoU | PCB ACC@0.5 | Metal mIoU | Metal ACC@0.5 |
+|---|---|---|---|---|
+| fixed centre box | 0.044 | 0% | 0.057 | 0% |
+| Llama 4 Maverick | 0.174 | 6.7% | 0.141 | 1.1% |
+| Maverick + map tightening | **0.257** | **21.7%** | **0.194** | **8.9%** |
+| Maverick, no reference image | 0.193 | 15.0% | - | - |
+| Maverick, 0-1000 integer coordinates | 0.098 | 3.3% | - | - |
+| Gemma 3 12B | 0.007 | 0% | 0.002 | 0% |
+| anomaly map alone (peak) | **0.357** | **38.3%** | 0.203 | 16.7% |
+
+- Map tightening improves a real VLM's boxes on both datasets (mIoU +0.08 / +0.05,
+  ACC@0.5 x3 / x8). Confirms the simulated-loose-box result.
+- But the anomaly map alone still beats VLM + tightening: the VLM's *location* is the
+  weak link, not only its box size. -> next: VLM as the judge of map candidates (`select`).
+- Gemma 3 12B returns well-formed boxes in the wrong places (cannot localise).
+- Integer 0-1000 coordinates hurt Maverick; normalized floats are better for it.
+
+Finder variants (anomaly map, both full test sets):
+
+| Variant | PCB mIoU (peak / calibrated) | Metal mIoU (peak / calibrated) | verdict |
+|---|---|---|---|
+| baseline (last layer, rotations) | 0.354 / 0.328 | 0.203 / 0.140 | |
+| mid layers 6+9 | 0.278 / 0.363 | 0.123 / 0.102 | worse -> dropped |
+| + lighting variants of references | 0.352 / 0.334 | **0.255 / 0.256** | **keep** |
+
+Lighting variants of the good references (gamma 0.5/2.0, contrast 0.6/1.5): on shiny metal,
+calibrated ACC@0.5 7.8% -> 20.0% with still 0% false boxes on good images, peak looseness
+4.9x -> 1.0x; neutral on PCB. Cheap, no training, and aimed at varying light.
+
 ## Not yet run
 
 GPT-5.2 / GPT-6.2 (needs an API token): `app`, `int1000`, `grid`, `zoom`, `select` variants,
