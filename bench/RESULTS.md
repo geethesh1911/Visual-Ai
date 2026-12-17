@@ -110,6 +110,11 @@ Gemini (free API, `yx1000` = Gemini's native [ymin,xmin,ymax,xmax] 0-1000 format
   (`bench/run_gpt_kit.ps1`).
 - Map tightening *hurts* already-tight boxes: tighten only boxes that are loose.
 
+Finder: larger DINOv2-base alone helps metal as much as lighting variants (calibrated
+mIoU 0.140 -> 0.247), but the two do not stack: base+light vs small+light is a tie on
+both datasets (paired CIs span 0). Chosen finder: **dinov2-small + rotations + lighting
+variants** (cheapest of the equals). CLAHE: mixed (helps one dataset, hurts the other) -> dropped.
+
 ## Not yet run
 
 GPT-5.2 / GPT-6.2 (needs an API token): `app`, `int1000`, `grid`, `zoom`, `select` variants,
