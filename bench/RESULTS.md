@@ -82,6 +82,34 @@ Lighting variants of the good references (gamma 0.5/2.0, contrast 0.6/1.5): on s
 calibrated ACC@0.5 7.8% -> 20.0% with still 0% false boxes on good images, peak looseness
 4.9x -> 1.0x; neutral on PCB. Cheap, no training, and aimed at varying light.
 
+## Round 3: hybrid confirmation and first Gemini results
+
+Hybrid (anomaly map proposes up to 5 boxes, Maverick picks), all 200 defective PCB images,
+paired bootstrap vs always taking the map's top box: mIoU +0.030 (95% CI +0.004..+0.055) but
+ACC@0.5 -0.040 (-0.080..-0.005). On sheet metal, keeping all 5 candidates (0.344) beats
+Maverick's pick (0.320). -> with a weak VLM the hybrid is a trade-off, not a win.
+
+Paired-bootstrap confirmed gains: map tightening of Maverick boxes on metal (mIoU +0.053,
+CI +0.031..+0.076); lighting variants of references on metal (calibrated, mIoU +0.116,
+CI +0.078..+0.158).
+
+Gemini (free API, `yx1000` = Gemini's native [ymin,xmin,ymax,xmax] 0-1000 format), PCB,
+**small samples from pcb1-pcb2 only** (free-tier quota):
+
+| Same images | n | mIoU | ACC@0.5 | 
+|---|---|---|---|
+| gemini-robotics-er-2-preview | 30 | **0.588** | **66.7%** |
+| ... + map tightening | 30 | 0.491 | 56.7% |
+| gemini-3.8-flash | 13 | **0.617** | **84.6%** |
+| anomaly map (light, peak) | 30 | 0.358 | 40.0% |
+| Maverick hybrid (select) | 30 | 0.424 | 33.3% |
+| Maverick alone | 30 | 0.165 | 3.3% |
+
+- A strong grounding model beats every pipeline trick by a wide margin: model choice is the
+  biggest lever. Measuring the production model (GPT-5.2) is the top priority
+  (`bench/run_gpt_kit.ps1`).
+- Map tightening *hurts* already-tight boxes: tighten only boxes that are loose.
+
 ## Not yet run
 
 GPT-5.2 / GPT-6.2 (needs an API token): `app`, `int1000`, `grid`, `zoom`, `select` variants,
