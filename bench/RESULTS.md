@@ -177,6 +177,28 @@ references): tubes AUROC 0.95 (6% false alarms at 90% recall), metal_plate 1.00 
 connector 0.93-0.95, brackets 0.59-0.79. The map is strong on surface defects of a part
 shown in a consistent pose, weak where pose varies and only 4 good references exist.
 
+### How many good reference photos per part? (MPDD, small + lighting variants, peak rule)
+
+| Good references | mIoU | ACC@0.5 |
+|---|---|---|
+| 0 (zero-reference map, below) | 0.141 | 11.0% |
+| **1** | **0.300** | **30.1%** |
+| 2 | 0.332 | 33.7% |
+| 4 | 0.351 | 35.5% |
+| 8 | 0.375 | 39.7% |
+| 16 | 0.374 | 38.7% |
+| centre box (trivial) | 0.135 | 9.6% |
+
+One good photo of the part gets ~80% of the benefit; gains flatten after ~8.
+
+### Zero-reference map (negative result)
+
+`bench/self_ref_map.py`: each patch scored against the other patches of the *same* image
+(k-th nearest, k = 1/5/20), for parts with no good photo at all. Best variant: MPDD mIoU
+0.141 / ACC@0.5 11.0%, sheet metal 0.082 / 0% -- no better than a centre box. Within one
+photo, part edges, holes and background are as "unusual" as a defect. Dropped: with no
+reference photo, localisation has to come from the VLM.
+
 ## Not yet run
 
 GPT-5.2 / GPT-6.2 (needs an API token): `app`, `int1000`, `grid`, `zoom`, `select` variants,
