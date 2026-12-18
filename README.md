@@ -21,6 +21,7 @@ Put outputs in `work/` (already git-ignored; never commit data or results).
 |---|---|---|
 | 1 | `audit_images.py` | Flags unreadable, blurry, dark/glare, duplicate and people images. Writes `audit.csv` + `audit.html` contact sheet. |
 | 2 | `triage.py` | You confirm each image: keep / junk / blurry / duplicate (flagged ones first). |
+| 2b | `set_aside.py` | Optional: moves images with one triage decision (e.g. the ones you pressed `d` on) into `work/set_aside`, with an undo log. Nothing is deleted. |
 | 3 | `extract_predictions.py` | Pulls the AI's boxes out of the results spreadsheet. |
 | 4 | `draw_predictions.py` | Draws the AI's boxes on the images so you can look at them. |
 | 5 | `label_boxes.py` | You draw tight reference boxes (with zoom). |
