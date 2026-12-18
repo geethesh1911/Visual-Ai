@@ -43,6 +43,7 @@ def main():
     ap.add_argument("--ref", action="store_true", help="also show one good reference image")
     ap.add_argument("--limit", type=int)
     ap.add_argument("--only-defective", action="store_true")
+    ap.add_argument("--4bit", dest="four_bit", action="store_true", help="load in 4-bit (bitsandbytes, GPU only)")
     a = ap.parse_args()
     items = [json.loads(l) for l in open(a.manifest) if l.strip()]
     if a.only_defective:
@@ -51,7 +52,15 @@ def main():
     proc = AutoProcessor.from_pretrained(a.model)
     proc.image_processor.max_pixels = a.max_pixels
     proc.image_processor.size = {"longest_edge": a.max_pixels, "shortest_edge": 64 * 32 * 32}
-    model = AutoModelForImageTextToText.from_pretrained(a.model, dtype=torch.float32).eval()
+    if torch.cuda.is_available():
+        kw = dict(dtype=torch.bfloat16, device_map="cuda")
+        if a.four_bit:
+            from transformers import BitsAndBytesConfig
+            kw["quantization_config"] = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4",
+                                                           bnb_4bit_compute_dtype=torch.bfloat16)
+    else:
+        kw = dict(dtype=torch.float32)
+    model = AutoModelForImageTextToText.from_pretrained(a.model, **kw).eval()
     done = {json.loads(l)["id"] for l in open(a.out)} if Path(a.out).exists() else set()
     t0, n = time.time(), 0
     with open(a.out, "a") as f:
@@ -65,7 +74,7 @@ def main():
             content.append({"type": "text", "text": PROMPT_REF if a.ref else PROMPT})
             msgs = [{"role": "user", "content": content}]
             inp = proc.apply_chat_template(msgs, tokenize=True, add_generation_prompt=True,
-                                           return_dict=True, return_tensors="pt")
+                                           return_dict=True, return_tensors="pt").to(model.device)
             with torch.no_grad():
                 out = model.generate(**inp, max_new_tokens=300, do_sample=False)
             txt = proc.batch_decode(out[:, inp["input_ids"].shape[1]:], skip_special_tokens=True)[0]
