@@ -191,6 +191,11 @@ shown in a consistent pose, weak where pose varies and only 4 good references ex
 
 One good photo of the part gets ~80% of the benefit; gains flatten after ~8.
 
+Similar-part references do not substitute: MPDD brackets scored with another bracket's
+good photos (black->white->brown->black) get mIoU 0.019 / ACC@0.5 0% vs 0.161 / 10.2% with
+their own photos (216 images). Caveat: the three brackets also differ in colour/finish.
+References must be the same part.
+
 ### Zero-reference map (negative result)
 
 `bench/self_ref_map.py`: each patch scored against the other patches of the *same* image
