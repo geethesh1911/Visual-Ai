@@ -4,7 +4,7 @@
 #   $env:DATABRICKS_TOKEN = "<your token>"      # typed in YOUR terminal only, never committed
 #   .\bench\run_gpt_kit.ps1 -WorkspaceHost "<workspace-host>" -Model "databricks-gpt-5-2"
 #
-# It downloads two public datasets (~3.5 GB), builds the test sets, asks the model for
+# It downloads public datasets (~3.5-5.5 GB), builds the test sets, asks the model for
 # boxes, and writes small result files to bench_results\<tag>\. Safe to stop and re-run:
 # finished images are skipped. Share the results by pushing them (see end of script).
 
@@ -22,7 +22,13 @@ $py = "python"
 & $py -m pip install -q requests opencv-python numpy pandas
 
 # 1. public data
-New-Item -ItemType Directory -Force bench_data\mvtec2, bench_data\visa, bench_work, "bench_results\$Tag" | Out-Null
+New-Item -ItemType Directory -Force bench_data\mvtec2, bench_data\visa, bench_data\mpdd, bench_work, "bench_results\$Tag" | Out-Null
+if (-not (Test-Path bench_data\mpdd\MPDD)) {
+    Write-Host "Downloading MPDD metal parts (1.8 GB, CC BY-NC-SA 4.0, research use)..."
+    curl.exe -L -o bench_data\mpdd\MPDD.zip https://huggingface.co/datasets/meksamiao/mpdd/resolve/main/MPDD.zip
+    tar -xf bench_data\mpdd\MPDD.zip -C bench_data\mpdd
+    Remove-Item bench_data\mpdd\MPDD.zip
+}
 if (-not (Test-Path bench_data\mvtec2\sheet_metal)) {
     Write-Host "Downloading MVTec AD 2 sheet_metal (1.6 GB, CC BY-NC-SA 4.0, research use)..."
     curl.exe -L -o bench_data\mvtec2\sheet_metal.tar.gz https://mvtec-datasets.com/datasets/mvtec_ad2/sheet_metal.tar.gz
@@ -39,6 +45,8 @@ if (-not $SkipPcb -and -not (Test-Path bench_data\visa\split_csv)) {
 # 2. test sets (same images and ids as the cloud runs)
 & $py bench\make_manifest.py --dataset mvtec2 --root bench_data\mvtec2 --categories sheet_metal --out bench_work\sheet_metal.jsonl
 & $py bench\make_subsets.py --sm bench_work\sheet_metal.jsonl --out bench_work
+& $py bench\make_manifest.py --dataset mpdd --root bench_data\mpdd\MPDD --out bench_work\mpdd.jsonl
+& $py bench\make_subsets.py --mpdd bench_work\mpdd.jsonl --out bench_work
 if (-not $SkipPcb) {
     & $py bench\make_manifest.py --dataset visa --root bench_data\visa --categories pcb1 pcb2 pcb3 pcb4 --max-per-class 50 --out bench_work\visa_pcb.jsonl
     & $py bench\make_subsets.py --pcb bench_work\visa_pcb.jsonl --out bench_work
@@ -48,6 +56,9 @@ if (-not $SkipPcb) {
 $env:VLM_BASE_URL = "https://$WorkspaceHost/serving-endpoints"
 $env:VLM_API_KEY = $env:DATABRICKS_TOKEN
 $env:VLM_MODEL = $Model
+# metal parts first: zero-shot (no reference photo, the usual case) and few-shot
+& $py bench\run_vlm.py --manifest bench_work\mpdd60.jsonl --variant noref --out "bench_results\$Tag\mpdd60_noref.jsonl"
+& $py bench\run_vlm.py --manifest bench_work\mpdd60.jsonl --variant app   --out "bench_results\$Tag\mpdd60_app.jsonl"
 $sets = @("sm90")
 if (-not $SkipPcb) { $sets += "pcb60" }
 foreach ($s in $sets) {
