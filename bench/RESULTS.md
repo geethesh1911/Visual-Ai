@@ -134,9 +134,48 @@ Image score = map peak minus map median. Good vs defective test images:
 | | small + lighting variants | 0.833 | 41% |
 | | **dinov2-base** | **0.844** | **35%** |
 
-For scale only (different images): the production app flags 93% of good parts at 86% recall.
 Only 24 good metal images, so the metal numbers are rough. Suggests a cheap gate before
 the VLM could cut false alarms substantially; worth testing on company images.
+
+## Higher resolution and larger feature models (GPU sweep, sheet_metal)
+
+The anomaly-map finder now runs on a GPU when one is available (same boxes as on CPU,
+checked on 5 images). Sheet metal, 90 defective images, lighting variants on:
+
+| Finder | peak mIoU | calibrated mIoU | calibrated ACC@0.5 |
+|---|---|---|---|
+| **dinov2-small, 448 px (chosen)** | **0.255** | **0.256** | **20.0%** |
+| dinov2-small, 672 px | 0.214 | 0.206 | 16.7% |
+| dinov2-small, 896 px | 0.175 | 0.144 | 6.7% |
+| dinov2-large, 448 px | 0.160 | 0.153 | 10.0% |
+
+Negative result: more pixels and a larger model both make the map *worse* on this
+texture (fine grain and lighting become "anomalies"), consistent with the tiling result.
+The finder is not limited by compute; no reason to move it to a bigger GPU.
+
+## MPDD: real metal parts (brackets, connector, plate, tubes)
+
+MPDD (Jezek et al. 2021, CC BY-NC-SA 4.0): six metal parts photographed at varying
+positions and lighting, 282 defective / 176 good test images, defect masks. Closer to
+machined parts than a flat sheet. Median defect box 0.5% of the image.
+
+Box accuracy, all 282 defective images (peak rule: the image is known to be defective):
+
+| Method | mIoU | ACC@0.3 | ACC@0.5 | looseness |
+|---|---|---|---|---|
+| centre box (trivial) | 0.135 | 19.1% | 9.6% | 14.4x |
+| whole image (trivial) | 0.081 | 12.4% | 0.7% | 57x |
+| dinov2-small + lighting variants | 0.351 | 52.1% | 36.5% | 1.35x |
+| dinov2-base | **0.376** | **57.4%** | **38.7%** | 1.32x |
+
+Per part (dinov2-base): tubes 0.51 / 58%, metal_plate 0.59 / 65%, connector 0.50 / 79%,
+bracket_black 0.26 / 15%, bracket_white 0.23 / 17%, bracket_brown 0.07 / 0%
+(bracket_brown defects are bends and wrong parts, i.e. shape changes, not surface marks).
+
+Defect / no-defect gate (map peak minus median, per part since each part has its own
+references): tubes AUROC 0.95 (6% false alarms at 90% recall), metal_plate 1.00 (0%),
+connector 0.93-0.95, brackets 0.59-0.79. The map is strong on surface defects of a part
+shown in a consistent pose, weak where pose varies and only 4 good references exist.
 
 ## Not yet run
 
