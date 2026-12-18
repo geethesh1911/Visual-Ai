@@ -4,6 +4,7 @@ Supported (download them yourself; see bench/README.md):
   visa    VisA (CC BY 4.0)            root contains split_csv/1cls.csv
   mvtec2  MVTec AD 2 (CC BY-NC-SA 4.0) root contains <category>/train/good, <category>/test_public
   mvtec   MVTec AD (CC BY-NC-SA 4.0)   root contains <category>/train/good, <category>/test, <category>/ground_truth
+  mpdd    MPDD metal parts (CC BY-NC-SA 4.0), same layout as mvtec
 
 Reference boxes come from the pixel masks: each connected defect region becomes
 one box. Nearby fragments of the same defect (gap < 1% of the image side) are
@@ -92,7 +93,7 @@ def _mvtec(root):
     return out
 
 
-LOADERS = {"visa": _visa, "mvtec2": _mvtec2, "mvtec": _mvtec}
+LOADERS = {"visa": _visa, "mvtec2": _mvtec2, "mvtec": _mvtec, "mpdd": _mvtec}  # MPDD uses the MVTec AD layout
 
 
 def load(name, root):

@@ -30,9 +30,13 @@ MEAN = np.array([0.485, 0.456, 0.406], np.float32)
 STD = np.array([0.229, 0.224, 0.225], np.float32)
 
 
+DEV = "cuda" if torch.cuda.is_available() else "cpu"
+
+
 class Featurizer:
     def __init__(self, name="facebook/dinov2-small", side=448, tile=0, layers=None, clahe=False):
-        self.model = AutoModel.from_pretrained(name).eval()
+        self.dev = DEV
+        self.model = AutoModel.from_pretrained(name).eval().to(DEV)
         self.layers = layers  # e.g. [6, 9]: concatenate these hidden layers instead of the last one
         self.clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)) if clahe else None
         self.side = side
@@ -77,9 +81,9 @@ class Featurizer:
         for y in ys:
             for x0 in xs:
                 crop = x[:, y * p:(y + t) * p, x0 * p:(x0 + t) * p][None]
-                f = self.embed(torch.from_numpy(np.ascontiguousarray(crop)))
-                out[y:y + t, x0:x0 + t] = f.reshape(t, t, -1)
-        f = torch.nn.functional.normalize(out.reshape(gh * gw, -1), dim=-1)
+                f = self.embed(torch.from_numpy(np.ascontiguousarray(crop)).to(self.dev))
+                out[y:y + t, x0:x0 + t] = f.reshape(t, t, -1).float().cpu()
+        f = torch.nn.functional.normalize(out.reshape(gh * gw, -1).to(self.dev), dim=-1)
         return f, (gh, gw)
 
     @torch.no_grad()
@@ -89,20 +93,20 @@ class Featurizer:
         gh, gw = max(1, round(h * s / self.patch)), max(1, round(w * s / self.patch))
         x = cv2.resize(rgb, (gw * self.patch, gh * self.patch), interpolation=cv2.INTER_AREA)
         x = ((x.astype(np.float32) / 255 - MEAN) / STD).transpose(2, 0, 1)[None]
-        out = self.embed(torch.from_numpy(x))
+        out = self.embed(torch.from_numpy(x).to(self.dev))
         f = torch.nn.functional.normalize(out, dim=-1)
         return f, (gh, gw)
 
 
 def nn_dist(f, bank, chunk=2048):
     """1 - max cosine similarity to the bank, in chunks to bound memory."""
-    out = torch.empty(f.shape[0])
+    out = torch.empty(f.shape[0], device=f.device)
     for i in range(0, f.shape[0], chunk):
-        best = torch.full((min(chunk, f.shape[0] - i),), -1.0)
+        best = torch.full((min(chunk, f.shape[0] - i),), -1.0, device=f.device)
         for j in range(0, bank.shape[0], 32768):
             best = torch.maximum(best, (f[i:i + chunk] @ bank[j:j + 32768].T).max(dim=1).values)
         out[i:i + chunk] = 1 - best
-    return out.numpy()
+    return out.cpu().numpy()
 
 
 def to_map(d, grid, sigma=2.0, out=512):
