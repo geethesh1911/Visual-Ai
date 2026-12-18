@@ -204,6 +204,27 @@ References must be the same part.
 photo, part edges, holes and background are as "unusual" as a defect. Dropped: with no
 reference photo, localisation has to come from the VLM.
 
+### Gemini robotics-ER-2, no reference photos, MPDD brackets (first 30 images)
+
+Free-tier quota stopped the run after 30 of mpdd60 (the three brackets, 10 each).
+Prompt: `yx1000` (Gemini's native box format), zero-shot, image only. Same 30 images:
+
+| Method | mIoU | ACC@0.5 (95% CI) | no box |
+|---|---|---|---|
+| centre box (trivial) | 0.007 | 0% | 0% |
+| dinov2-base map, 4 good refs | 0.185 | 13.3% (3-23%) | 0% |
+| dinov2-small + lighting, 4 good refs | 0.186 | 13.3% (3-27%) | 0% |
+| **Gemini robotics-ER-2, 0 refs** | **0.432** | **50.0% (33-67%)** | 33% |
+
+Per bracket (Gemini vs base map, mIoU): black 0.53 vs 0.25, white 0.76 vs 0.23,
+brown 0.005 vs 0.07. Gemini returns no box on 9/10 brown brackets: those defects are
+bends and wrong parts (shape changes), which it does not treat as a box-able mark.
+
+First case where a zero-reference model clearly beats the reference map on metal
+(CIs do not overlap). Caveats: n=30, brackets only; MPDD is public, so exposure in
+pre-training cannot be ruled out. Remaining 30 (connector, plate, tubes) and sm90 run
+as quota allows.
+
 ## Not yet run
 
 GPT-5.2 / GPT-6.2 (needs an API token): `app`, `int1000`, `grid`, `zoom`, `select` variants,
