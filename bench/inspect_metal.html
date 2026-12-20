@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Metal defect localization</title>
+<style>
+body{max-width:1260px;margin:auto;padding:3vh 4vw;background:#f5f6f3;color:#172d31;font:16px system-ui}
+header,nav,footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header,footer{justify-content:space-between}
+h1{font-size:clamp(24px,3vw,36px);letter-spacing:-1px;margin:.3em 0}h2{font-size:19px}
+p{color:#395357;line-height:1.5}nav{padding:15px 0;border-block:1px solid #cbd4d1}
+select,button{border:1px solid #bac8c7;padding:.58em .9em;border-radius:6px;background:white;font:inherit;color:inherit}
+button{background:#153c42;color:white;cursor:pointer}label{margin-left:auto}
+main{display:grid;grid-template-columns:1fr 1fr;gap:16px}figure{margin:0}figcaption{padding:10px 0;font-weight:650}
+canvas{display:block;width:100%;height:clamp(270px,50vh,690px);background:#142529;border-radius:6px}
+b{color:#0d6962}footer{padding:14px 0}small{color:#486465}input{accent-color:#0d6962}
+</style>
+<header><h1>Metal defect localization</h1><small>Local inspection viewer</small></header>
+<nav>
+<select id="mode"><option>Single photo</option><option selected>Four references</option><option>Simulated loose boxes</option><option>Phone examples</option></select>
+<select id="part"><option>All parts</option></select>
+<select id="order"><option>Largest gains</option><option>Largest losses</option><option>Dataset order</option></select>
+<label><input id="truth" type="checkbox" checked> Green reference boxes</label>
+</nav>
+<p id="summary"></p>
+<main><figure><figcaption id="old"></figcaption><canvas></canvas></figure><figure><figcaption id="new"></figcaption><canvas></canvas></figure></main>
+<footer><button id="back">← Previous</button><b id="count"></b><button id="next">Next →</button></footer>
+<small id="note"></small>
+<script>
+const [rows,extra]=/*DATA*/[], $=id=>document.getElementById(id), mode=$('mode'), part=$('part'), order=$('order');
+if(!extra.length)mode.remove(3);
+for(const n of [...new Set(rows.map(r=>r.name))])part.add(new Option(n));
+const names=['Within-image similarity','Synthetic surface model','DINOv2-base','Combined model','2× box with jitter','Proposed revision'];
+let pos=0,list=[],left,right,phone=false;
+function refresh(){
+ pos=0;phone=mode.selectedIndex===3;
+ part.disabled=order.disabled=$('truth').disabled=phone;
+ [left,right]=[['self5','single'],['plain','fusion'],['input2','refined2'],['','']][mode.selectedIndex];
+ list=phone?extra.slice():rows.filter(r=>!part.selectedIndex||r.name===part.value);
+ if(!phone&&order.selectedIndex!==2){
+ const diff=r=>r[right][1]-r[left][1];list.sort((a,b)=>(order.selectedIndex?1:-1)*(diff(a)-diff(b)))}
+ const avg=k=>(list.reduce((s,r)=>s+r[k][1],0)/list.length).toFixed(3);
+ $('summary').textContent=phone?'Model responses on photos of a screen. The yellow box marks the strongest region. No verified defect labels are available.':
+ list.length+' reserved defective images   ·   Mean IoU '+avg(left)+' → '+avg(right)+'   ·   Orange shows the baseline. Blue shows the new box.';
+ render()
+}
+function render(){
+ const r=list[pos], im=new Image(),k=mode.selectedIndex*2;
+ $('count').textContent=r.name+'   ·   '+(pos+1)+' of '+list.length;
+ $('old').textContent=phone?'Screen photo':names[k]+'   ·   '+r[left][1].toFixed(3);
+ $('new').textContent=phone?'Strongest response':names[k+1]+'   ·   '+r[right][1].toFixed(3);
+ $('note').textContent=phone?r.note:'Use the arrow keys to step through results. IoU measures overlap with all reference boxes. The score excludes clean images.';
+ im.onload=()=>{
+ if(list[pos]!==r)return;
+ document.querySelectorAll('canvas').forEach((c,i)=>{
+ c.width=Math.round(c.clientWidth*devicePixelRatio);c.height=Math.round(c.clientHeight*devicePixelRatio);
+ const pen=c.getContext('2d'),s=Math.min(c.width/im.width,c.height/im.height),w=im.width*s,h=im.height*s;
+ pen.translate((c.width-w)/2,(c.height-h)/2);pen.drawImage(im,0,0,w,h);
+ function line(points,color){
+ pen.beginPath();for(const [x,y] of points)pen.lineTo(x*w,y*h);pen.closePath();
+ pen.strokeStyle='#0d202a';pen.lineWidth=devicePixelRatio*4;pen.stroke();
+ pen.strokeStyle=color;pen.lineWidth=devicePixelRatio*2.3;pen.stroke()}
+ function boxes(arr,color){for(const [x,y,u,v] of arr)line([[x,y],[u,y],[u,v],[x,v]],color)}
+ if(phone){if(i)line(r.points,'#ffda42');return}
+ boxes(r[i?right:left][0],i?'#44cfff':'#ff973a');
+ if($('truth').checked){pen.setLineDash([7*devicePixelRatio,4*devicePixelRatio]);boxes(r.gt,'#68ff82')}
+ })}
+ im.onerror=()=>{$('note').textContent='Source photo unavailable. Keep this page in the workspace.'};im.src=r.img
+}
+for(const el of [mode,part,order])el.onchange=refresh;
+$('truth').onchange=render;
+$('back').onclick=()=>{pos=(pos+list.length-1)%list.length;render()};
+$('next').onclick=()=>{pos=(pos+1)%list.length;render()};
+window.onkeydown=e=>{if(e.target.tagName!=='SELECT'){if(e.key==='ArrowLeft')$('back').click();if(e.key==='ArrowRight')$('next').click()}};
+window.onresize=render;refresh()
+</script></html>

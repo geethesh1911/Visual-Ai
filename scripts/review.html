@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Box review</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1500px;background:#12171b;color:#eef3f5;font:16px system-ui;padding:3vh 3vw}
+header,nav,section{display:flex;align-items:center;gap:14px;flex-wrap:wrap}header{justify-content:space-between}
+h1{margin:0;font-size:24px;font-weight:600}p,span{color:#b6c3cc}main{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:20px 0}
+figure{margin:0;position:relative;background:#07090a;border-radius:8px;overflow:hidden}
+canvas{width:100%;height:57vh;display:block}
+b{position:absolute;top:8px;left:8px;border-radius:5px;color:#071117;background:#66ebe1;padding:5px 10px}
+button{border:1px solid #43505a;background:#202931;border-radius:6px;color:white;font:inherit;padding:10px 17px;cursor:pointer}
+button:hover,button:focus-visible,button.active{background:#66ebe1;color:#111}
+nav{justify-content:center}section{margin-top:22px;justify-content:space-between}progress{width:100%;accent-color:#66ebe1;height:6px}
+</style>
+<header><h1>Box review</h1><span id="count"></span><button id="zoom">Show full photo</button></header>
+<p>Which box fits the same visible defect more closely? Choose neither if both miss it. Skip uncertain cases.</p>
+<progress id="bar"></progress>
+<main><figure><b>A</b><canvas></canvas></figure><figure><b>B</b><canvas></canvas></figure></main>
+<nav></nav>
+<section><button id="prev">← Previous</button><span id="state"></span><button id="next">Next →</button><button id="save">Export votes</button></section>
+<script>
+const data=/*DATA*/[], $=id=>document.getElementById(id), votes={}, pics=[...document.querySelectorAll("canvas")];
+let pos=0, zoom=true, ready=false;
+const choices=['A','B','Tie','Neither','Unsure'];
+for (const choice of choices) {
+ const el=document.createElement('button');el.textContent=choice;
+ el.onclick=()=>{if(!ready)return;votes[data[pos].id]=choice;if(pos+1<data.length)pos++;render()};
+ document.querySelector('nav').append(el)
+}
+function render(){
+ if(!data.length){document.body.textContent="No suggested changes. See audit.csv for coverage.";return}
+ ready=false;
+ const row=data[pos], image=new Image(), [a,b]=row.boxes;
+ $('count').textContent=(pos+1)+' / '+data.length+'   ·   '+Object.keys(votes).length+' reviewed';
+ $('bar').max=data.length;$('bar').value=Object.keys(votes).length;
+ $('state').textContent= votes[row.id] ? 'Choice saved for this session' : 'Export votes before closing this page';
+ document.querySelectorAll('nav button').forEach(el=>el.classList.toggle('active',el.textContent===votes[row.id]));
+ pics.forEach(c=>c.width=0);
+ image.onload=()=>{
+ if(data[pos]!==row)return;
+ const w=image.width,h=image.height;
+ const l=Math.min(a[0],b[0])*w,t=Math.min(a[1],b[1])*h,r=Math.max(a[2],b[2])*w,d=Math.max(a[3],b[3])*h;
+ pics.forEach((c,k)=>{
+   const ctx=c.getContext('2d'),[x,y,u,v]=row.boxes[k];
+   c.width=Math.round(c.clientWidth*devicePixelRatio);c.height=Math.round(c.clientHeight*devicePixelRatio);
+   const fit=Math.min(c.width/w,c.height/h),s=zoom?Math.max(fit,.60*Math.min(c.width/(r-l),c.height/(d-t))):fit;
+   const ox=(c.width-(zoom?(r+l):w)*s)/2,oy=(c.height-(zoom?(t+d):h)*s)/2;
+   ctx.drawImage(image,ox,oy,w*s,h*s);ctx.strokeStyle='#00fff0';ctx.lineWidth=2*devicePixelRatio;
+   ctx.strokeRect(ox+x*w*s,oy+y*h*s,(u-x)*w*s,(v-y)*h*s)
+ });ready=true
+ };
+ image.onerror=()=>{$('state').textContent='Missing image. Keep the photos folder beside this file.'};
+ image.src=row.img;
+}
+$('prev').onclick=()=>{if(pos>0){pos--;render()}};
+$('next').onclick=()=>{if(pos+1<data.length){pos++;render()}};
+$('zoom').onclick=()=>{zoom=!zoom;$('zoom').textContent=zoom?'Show full photo':'Zoom to boxes';render()};
+$('save').onclick=()=>{
+ const csv='id,vote\n'+Object.entries(votes).map(v=>v.join(',')).join('\n');
+ const link=document.createElement('a');link.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));link.download='votes.csv';link.click()
+};
+window.onresize=render;render()
+</script></html>

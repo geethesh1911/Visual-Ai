@@ -1,8 +1,23 @@
 # Visual-Ai: defect box evaluation tools
 
 Tools to clean an inspection image set, draw reference boxes, and measure how accurate
-a model's defect bounding boxes are. Everything runs locally; no images or results
-leave your machine.
+a model's defect bounding boxes are.
+
+## Review existing boxes on the work PC
+
+From the repository root with your Python environment active, run these commands.
+You need the original photos, `work/triage.csv` and `work/predictions.csv` on this PC.
+
+```powershell
+git pull --ff-only origin main
+python -m pip install -r requirements-review.txt
+python scripts/plant_review.py
+```
+
+Open the printed `review.html` path for a blind comparison. The bundled CPU model
+runs offline and proposes tighter boxes on eligible photos marked `keep`.
+The originals stay unchanged. See [review instructions](scripts/PLANT_REVIEW.md)
+and [public benchmark results](bench/METAL_RESULTS.md).
 
 ## Setup (once)
 
