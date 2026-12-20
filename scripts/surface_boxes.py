@@ -30,23 +30,36 @@ def peaks(logits, reference_map=None):
 
 def refine(box, logits):
     """Suggest a tighter box only where one dominant response supports it."""
+    return decide(box, peaks(logits))[0]
+
+
+def decide(box, candidates):
+    """Return the final box and the first rule that prevented replacement."""
     x,y,u,v = box
     area = (u-x)*(v-y)
     if area <= 0 or area > .5:
-        return box
+        return box, 'source_size'
+    if not candidates:
+        return box, 'no_peak'
     eligible = []
-    for strength, candidate in peaks(logits):
+    inside = False
+    for strength, candidate in candidates:
         a,b,c,d = candidate
         cx,cy = (a+c)/2,(b+d)/2
         if not (x <= cx <= u and y <= cy <= v) or strength < .68:
             continue
+        inside = True
         mass = (c-a)*(d-b)
         overlap = max(0, min(c,u)-max(a,x))*max(0, min(d,v)-max(b,y))
         if overlap >= .85*mass:
             eligible.append((strength, candidate, mass/area))
-    if len(eligible) != 1:
-        return box
+    if not inside:
+        return box, 'outside'
+    if not eligible:
+        return box, 'overlap'
+    if len(eligible) > 1:
+        return box, 'multiple'
     _, candidate, fraction = eligible[0]
     if .05 <= fraction <= .62:
-        return candidate
-    return box
+        return candidate, 'suggestion'
+    return box, 'too_small' if fraction < .05 else 'too_large'

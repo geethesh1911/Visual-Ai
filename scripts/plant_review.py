@@ -16,7 +16,7 @@ import cv2
 import numpy as np
 
 from common import read_image, write_image
-from surface_boxes import refine
+from surface_boxes import decide, peaks
 
 HERE = Path(__file__).resolve().parent
 COORDS = ['x0','y0','x1','y1']
@@ -68,6 +68,8 @@ def main():
     ap.add_argument('--backend', choices=['auto','onnx','numpy'], default='auto',
                     help='Use ONNX Runtime when available, otherwise NumPy with the bundled model.')
     ap.add_argument('--out', type=Path, default=Path('work/surface'))
+    ap.add_argument('--compare', action='store_true',
+                    help='Open the local comparison of all eligible boxes in your browser.')
     args = ap.parse_args()
     for path in (args.triage, args.pred, args.model):
         if not path.is_file():
@@ -88,7 +90,7 @@ def main():
     print(f'Loaded {type(engine).__name__}. Checking {len(groups)} image names.', flush=True)
     dest = args.out/datetime.now().strftime('%Y%m%d-%H%M%S-%f')
     dest.mkdir(parents=True)
-    review, key, audit = [], [], []
+    review, key, audit, comparisons, diagnostics = [], [], [], [], []
     rand = random.SystemRandom()
     for number, (name, group) in enumerate(groups.items(), 1):
         paths = lookup[name]
@@ -99,9 +101,10 @@ def main():
             status = 'ambiguous_name'
         elif next(iter(paths.values())) != 'keep':
             status = 'excluded_by_triage'
-        im = m = None
+        im = None
         for row in group:
             reason = status
+            decision = ''
             if not reason and row['box_info'] != 'boxes':
                 reason = 'no_source_box'
             if not reason:
@@ -120,37 +123,53 @@ def main():
                 if im is None:
                     reason = 'unreadable'
                 else:
-                    m = logits(engine, im)
+                    candidates = peaks(logits(engine, im))
+                    filename = f'photos/p{rand.getrandbits(60):015x}.jpg'
+                    h,w = im.shape[:2]
+                    scale = min(1,1800/max(h,w))
+                    thumb = cv2.resize(im, (max(1,round(w*scale)),max(1,round(h*scale))), interpolation=cv2.INTER_AREA)
+                    write_image(dest/filename,thumb)
             if not reason:
-                new = refine(box, m)
+                new, decision = decide(box, candidates)
+                strongest = candidates[0][1] if candidates else None
+                comparisons.append(dict(img=filename, original=box, candidate=strongest,
+                                        final=new, decision=decision))
+                diagnostics.append(dict(case=len(comparisons), row_id=row['row_id'],
+                                        box_idx=row.get('box_idx'), decision=decision,
+                                        **dict(zip(COORDS, strongest or [None]*4))))
                 reason = 'unchanged'
                 if new != box:
                     reason = 'suggestion'
                     for c,value in zip(COORDS,new):
                         row[c] = value
                     idx = f'r{rand.getrandbits(60):015x}'
-                    filename = f'photos/{idx}.jpg'
-                    h,w = im.shape[:2]
-                    scale = min(1,1800/max(h,w))
-                    thumb = cv2.resize(im, (max(1,round(w*scale)),max(1,round(h*scale))), interpolation=cv2.INTER_AREA)
-                    write_image(dest/filename,thumb)
                     side = rand.choice(['A','B'])
                     review.append(dict(id=idx,img=filename,boxes=[new,box] if side=='A' else [box,new]))
                     key.append(dict(id=idx,row_id=row['row_id'],box_idx=row.get('box_idx'),proposal=side))
-            audit.append(dict(row_id=row['row_id'],box_idx=row.get('box_idx'),status=reason))
+            audit.append(dict(row_id=row['row_id'],box_idx=row.get('box_idx'),status=reason,decision=decision))
         if number == 1 or number % 10 == 0 or number == len(groups):
             print(f'Checked {number}/{len(groups)} image names, {len(review)} suggestions.', flush=True)
     rand.shuffle(review)
     save(dest/'predictions.csv',predictions)
     save(dest/'audit.csv',audit)
+    save(dest/'candidates.csv', diagnostics)
     save(dest/'key.csv',key)
     template = (HERE/'review.html').read_text(encoding='utf-8')
     (dest/'review.html').write_text(template.replace('/*DATA*/[]',json.dumps(review)),encoding='utf-8')
+    page = dest/'compare.html'
+    template = (HERE/'compare.html').read_text(encoding='utf-8')
+    page.write_text(template.replace('/*DATA*/[]',json.dumps(comparisons)), encoding='utf-8')
     counts = Counter(r['status'] for r in audit)
     print('Prediction rows by status',dict(counts))
-    print('Review', (dest/'review.html').resolve())
+    if review:
+        print('Blind review of suggested changes', (dest/'review.html').resolve())
     if not counts['unchanged'] and not counts['suggestion']:
         raise SystemExit('No box could be evaluated. Check audit.csv and run from the project root.')
+    print('Box decisions', dict(Counter(r['decision'] for r in diagnostics)))
+    print('Compare all eligible boxes', page.resolve())
+    if args.compare:
+        import webbrowser
+        webbrowser.open(page.resolve().as_uri())
 
 
 if __name__=='__main__':

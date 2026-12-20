@@ -5,7 +5,7 @@ From the Visual-Ai project root with its Python environment active, run the foll
 ```powershell
 git pull --ff-only origin main
 python -m pip install -r requirements-review.txt
-python scripts/plant_review.py
+python scripts/plant_review.py --compare
 ```
 
 If the existing environment already has NumPy and OpenCV, skip the pip step. Only installation needs a package source. The runner makes no network requests. Keep all outputs on the work PC.
@@ -20,7 +20,17 @@ The NumPy backend is specific to the bundled export. It checks the model checksu
 
 The runner reads `work/triage.csv` and `work/predictions.csv` from the existing project. Only rows with a unique filename in triage, a keep decision, and a valid existing box are eligible. Run from the same folder used during triage so relative paths resolve. Phone photos follow EXIF orientation. Check a few app overlays for rotation before interpreting votes.
 
-Each run creates a fresh folder under `work/surface`. The original predictions and images stay unchanged. Open the printed `review.html` locally. Keep the photos subfolder beside it.
+Each run creates a fresh folder under `work/surface`. The original predictions and images stay unchanged. Keep the photos subfolder beside both HTML files. Previews of all eligible images stay in this folder.
+
+### Inspect all eligible boxes
+
+The `--compare` flag opens `compare.html` locally. If the browser does not open, use the path printed in the terminal. The left panel shows the existing app box. The right panel switches between the strongest raw candidate across the whole photo and the final output after checks. A raw candidate can point to another feature entirely. The decision considers all strong candidates, so a different candidate can qualify. A photo with several original boxes appears once per box. Use Previous and Next or the arrow keys to navigate.
+
+Even with zero proposed changes, each evaluated box appears on this page. The decision filter groups reasons for keeping the original. `candidates.csv` records the strongest raw candidate per case in normalized x0, y0, x1, y1 coordinates. It leaves those fields empty if no peak exists. The terminal prints aggregate decision counts.
+
+### Blind comparison of changes
+
+For an unbiased vote, omit `--compare` and open `review.html` before viewing any labeled comparisons. This voting page only contains proposed changes.
 
 - The two views show exactly the same photo and scale. A and B swap randomly. Use full view to check context. Choose Tie for equally useful boxes, Neither if neither localizes the defect, and Unsure for ambiguous cases.
 - Only proposed changes appear. The review cannot measure missed defects or the app's overall accuracy. The model will also respond to fasteners, lettering, reflections and edges. It has no knowledge of part specifications.

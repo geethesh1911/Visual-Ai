@@ -30,14 +30,13 @@ for (const choice of choices) {
  document.querySelector('nav').append(el)
 }
 function render(){
- if(!data.length){document.body.textContent="No suggested changes. See audit.csv for coverage.";return}
+ if(!data.length){document.body.innerHTML='No suggested changes. <a style="color:#66ebe1" href="compare.html">Compare the raw candidates with the original boxes</a>';return}
  ready=false;
  const row=data[pos], image=new Image(), [a,b]=row.boxes;
  $('count').textContent=(pos+1)+' / '+data.length+'   ·   '+Object.keys(votes).length+' reviewed';
  $('bar').max=data.length;$('bar').value=Object.keys(votes).length;
  $('state').textContent= votes[row.id] ? 'Choice saved for this session' : 'Export votes before closing this page';
  document.querySelectorAll('nav button').forEach(el=>el.classList.toggle('active',el.textContent===votes[row.id]));
- pics.forEach(c=>c.width=0);
  image.onload=()=>{
  if(data[pos]!==row)return;
  const w=image.width,h=image.height;
@@ -51,7 +50,11 @@ function render(){
    ctx.strokeRect(ox+x*w*s,oy+y*h*s,(u-x)*w*s,(v-y)*h*s)
  });ready=true
  };
- image.onerror=()=>{$('state').textContent='Missing image. Keep the photos folder beside this file.'};
+ image.onerror=()=>{
+  if(data[pos]!==row)return;
+  pics.forEach(c=>c.width=0);
+  $('state').textContent='Missing image. Keep the photos folder beside this file.'
+ };
  image.src=row.img;
 }
 $('prev').onclick=()=>{if(pos>0){pos--;render()}};

@@ -7,7 +7,7 @@ import unittest
 import numpy as np
 
 from measure_metal import checked
-from surface_boxes import peaks, refine
+from surface_boxes import decide, peaks, refine
 
 
 class ProposalTests(unittest.TestCase):
@@ -29,6 +29,24 @@ class ProposalTests(unittest.TestCase):
 
     def test_flat_map_has_no_candidates(self):
         self.assertEqual(peaks(np.zeros_like(self.m)),[])
+
+    def test_explain_unchanged(self):
+        box = [0,0,.5,.5]
+        cases = [
+            ([], 'no_peak'),
+            ([(1, [.6,.6,.8,.8])], 'outside'),
+            ([(1, [.3,.3,.6,.6])], 'overlap'),
+            ([(1, [.1,.1,.11,.11])], 'too_small'),
+            ([(1, [0,0,.48,.48])], 'too_large'),
+            ([(1, [.1,.1,.3,.3]), (.72, [.3,.3,.45,.45])], 'multiple')
+        ]
+        for candidates, reason in cases:
+            self.assertEqual(decide(box, candidates), (box, reason))
+
+    def test_global_peak_can_differ_from_selected_candidate(self):
+        selected = [.1,.1,.3,.3]
+        candidates = [(1, [.6,.6,.8,.8]), (.8, selected)]
+        self.assertEqual(decide([0,0,.5,.5], candidates), (selected, 'suggestion'))
 
     def test_reject_incomplete_duplicate_or_failed_predictions(self):
         with TemporaryDirectory() as tmp:
