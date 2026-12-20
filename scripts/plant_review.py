@@ -4,12 +4,16 @@ import csv
 from collections import defaultdict, Counter
 from datetime import datetime
 import json
+import os
 from pathlib import Path
 import random
 
+if __name__ == '__main__':
+    # Keep the small batched attention products from oversubscribing the CPU.
+    os.environ.setdefault('OPENBLAS_NUM_THREADS', '4')
+
 import cv2
 import numpy as np
-import onnxruntime as ort
 
 from common import read_image, write_image
 from surface_boxes import refine
@@ -31,7 +35,18 @@ def save(path, records):
             w.writerows(records)
 
 
-def session(model):
+def session(model, backend='auto'):
+    if backend != 'numpy':
+        try:
+            import onnxruntime as ort
+        except (ImportError, OSError) as exc:
+            if backend == 'onnx':
+                raise
+            print(f'ONNX Runtime unavailable ({exc}). Using the NumPy CPU fallback.', flush=True)
+            backend = 'numpy'
+    if backend == 'numpy':
+        from surface_numpy import SurfaceNumpy
+        return SurfaceNumpy(model)
     settings = ort.SessionOptions()
     settings.intra_op_num_threads = 4
     return ort.InferenceSession(str(model), settings, providers=['CPUExecutionProvider'])
@@ -39,7 +54,10 @@ def session(model):
 
 def logits(engine, im):
     x = cv2.resize(im,(448,448),interpolation=cv2.INTER_AREA)
-    return engine.run(None, {'rgb': cv2.cvtColor(x, cv2.COLOR_BGR2RGB)})[0]
+    rgb = cv2.cvtColor(x, cv2.COLOR_BGR2RGB)
+    if hasattr(engine, 'predict'):
+        return engine.predict(rgb)
+    return engine.run(None, {'rgb': rgb})[0]
 
 
 def main():
@@ -47,8 +65,13 @@ def main():
     ap.add_argument('--triage', type=Path, default=Path('work/triage.csv'))
     ap.add_argument('--pred', type=Path, default=Path('work/predictions.csv'))
     ap.add_argument('--model', type=Path, default=HERE/'surface.onnx')
+    ap.add_argument('--backend', choices=['auto','onnx','numpy'], default='auto',
+                    help='Use ONNX Runtime when available, otherwise NumPy with the bundled model.')
     ap.add_argument('--out', type=Path, default=Path('work/surface'))
     args = ap.parse_args()
+    for path in (args.triage, args.pred, args.model):
+        if not path.is_file():
+            ap.error(f'Missing {path}. Run from the project root and check input paths.')
     triage, predictions = rows(args.triage), rows(args.pred)
     if not triage or not predictions:
         ap.error('Empty triage or prediction file')
@@ -61,12 +84,13 @@ def main():
     groups = defaultdict(list)
     for row in predictions:
         groups[row['image_name'].strip().casefold()].append(row)
-    engine = session(args.model)
+    engine = session(args.model, args.backend)
+    print(f'Loaded {type(engine).__name__}. Checking {len(groups)} image names.', flush=True)
     dest = args.out/datetime.now().strftime('%Y%m%d-%H%M%S-%f')
     dest.mkdir(parents=True)
     review, key, audit = [], [], []
     rand = random.SystemRandom()
-    for name, group in groups.items():
+    for number, (name, group) in enumerate(groups.items(), 1):
         paths = lookup[name]
         status = None
         if not paths:
@@ -114,6 +138,8 @@ def main():
                     review.append(dict(id=idx,img=filename,boxes=[new,box] if side=='A' else [box,new]))
                     key.append(dict(id=idx,row_id=row['row_id'],box_idx=row.get('box_idx'),proposal=side))
             audit.append(dict(row_id=row['row_id'],box_idx=row.get('box_idx'),status=reason))
+        if number == 1 or number % 10 == 0 or number == len(groups):
+            print(f'Checked {number}/{len(groups)} image names, {len(review)} suggestions.', flush=True)
     rand.shuffle(review)
     save(dest/'predictions.csv',predictions)
     save(dest/'audit.csv',audit)

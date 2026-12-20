@@ -14,6 +14,10 @@ python -m pip install -r requirements-review.txt
 python scripts/plant_review.py
 ```
 
+If NumPy and OpenCV are already installed, you can skip the pip step.
+Python 3.15 runs the same bundled weights with NumPy. There is no need to
+change Python versions or create another environment.
+
 Open the printed `review.html` path for a blind comparison. The bundled CPU model
 runs offline and proposes tighter boxes on eligible photos marked `keep`.
 The originals stay unchanged. See [review instructions](scripts/PLANT_REVIEW.md)

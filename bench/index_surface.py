@@ -1,0 +1,42 @@
+"""Build the NumPy weight index for the fixed surface.onnx export."""
+import hashlib
+import json
+from pathlib import Path
+
+import onnx
+
+
+def build(model):
+    data = model.read_bytes()
+    graph = onnx.load_model_from_string(data).graph
+    names = {}
+    for n in graph.node:
+        if n.op_type == 'MatMul' and n.input[1].startswith('onnx::'):
+            names[n.input[1]] = n.name.split('/encoder/')[1].replace('/MatMul', '.weight').replace('/', '.')
+        if n.op_type == 'Conv' and n.input[1].startswith('onnx::'):
+            names[n.input[1]] = 'head.weight'
+            names[n.input[2]] = 'head.bias'
+    entries = {}
+    start = 0
+    for t in graph.initializer:
+        if t.data_type != onnx.TensorProto.FLOAT or not t.raw_data:
+            raise ValueError(t.name)
+        serialized = t.SerializeToString()
+        pos = data.index(serialized, start)
+        start = pos + len(serialized)
+        offset = pos + serialized.index(t.raw_data)
+        key = names.get(t.name, t.name).removeprefix('net.0.model.encoder.')
+        if key.startswith('onnx::Concat_'):
+            key = 'cls_position'
+        if key.startswith('onnx::Reshape_'):
+            key = 'grid_position'
+        if key in entries:
+            raise ValueError(key)
+        entries[key] = [offset, list(t.dims)]
+    model.with_suffix('.index.json').write_text(json.dumps({
+        'sha256': hashlib.sha256(data).hexdigest(), 'weights': entries
+    }, indent=None).replace('], "', '],\n"')+'\n', encoding='utf8')
+
+
+if __name__ == '__main__':
+    build(Path(__file__).resolve().parents[1]/'scripts'/'surface.onnx')

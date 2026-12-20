@@ -8,7 +8,13 @@ python -m pip install -r requirements-review.txt
 python scripts/plant_review.py
 ```
 
-Only installation needs a package source. The runner uses the bundled model, Python, NumPy, OpenCV and ONNX Runtime on the CPU. It makes no network requests. Keep all outputs on the work PC.
+If the existing environment already has NumPy and OpenCV, skip the pip step. Only installation needs a package source. The runner makes no network requests. Keep all outputs on the work PC.
+
+### Python 3.15 or missing ONNX Runtime
+
+The runner automatically uses the bundled weights through NumPy when ONNX Runtime cannot be imported. A message about using the NumPy CPU fallback is expected. This path can be slower. Progress appears after the first image name and every ten thereafter. To select it explicitly, run `python scripts/plant_review.py --backend numpy`.
+
+The NumPy backend is specific to the bundled export. It checks the model checksum against `surface.index.json` before reading weights. Custom models require ONNX Runtime. Developers changing the export must regenerate the index with `python bench/index_surface.py` and verify the architecture and outputs.
 
 ## Inputs and output
 
