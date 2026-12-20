@@ -228,6 +228,27 @@ map (0.305 vs 0.185); one good photo of the part adds a lot (0.305 -> 0.432). Ca
 pre-training cannot be ruled out. Remaining 30 (connector, plate, tubes) and sm90 run
 as quota allows.
 
+## Mark removal (scripts/remove_marks.py), synthetic test
+
+18 MPDD defect images (3 per part) with drawn circles around the defect, "NOT OK" text and
+arrows in red / green / blue / yellow, saved as JPEG (`bench/marks_make_test.py`, scored by
+`bench/marks_eval.py`). Detection = thin strokes whose colour differs from the local
+background, line-shaped (small spots are never erased: they may be the defect), plus a
+looser pass at stroke edges; fill = LaMa (big-lama, CPU ~3 s/image).
+
+| | value |
+|---|---|
+| ink pixels found | 77% (100% on most images; misses are green ink on MPDD's green screen, blue ink on a blue part) |
+| false mark pixels | 0.8% of the image |
+| PSNR of the marked area vs the unmarked original | 11.7 dB with marks -> 24.8 dB cleaned |
+| pixels outside the mask changed | 0 (by construction) |
+| drawn circle found, defect centre inside it | 44% (8 of 18) |
+
+Fixes found on the way: colour alone fails on coloured backgrounds (compare with the local
+background); a max-width test drops whole letters (use mean width = 2*area/perimeter);
+small unmasked holes inside letters seed the fill with ink colour (fill enclosed gaps).
+Not yet tested on real plant images. Human review (`--review`) is meant to catch the rest.
+
 ## Not yet run
 
 GPT-5.2 / GPT-6.2 (needs an API token): `app`, `int1000`, `grid`, `zoom`, `select` variants,
