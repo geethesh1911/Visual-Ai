@@ -15,7 +15,7 @@ figure{margin:0;min-width:0}figcaption{font-weight:650;margin:0 0 8px}canvas{wid
 @media(max-width:650px){main{grid-template-columns:1fr}canvas{height:32vh}}
 </style>
 <header><h1>Box comparison</h1><small id="coverage"></small></header>
-<p>Each row compares one app box with the strongest response across the whole photo. The model can highlight normal features or background.</p>
+<p id="description">Each row compares one app box with the strongest response across the whole photo. The model can highlight normal features or background.</p>
 <nav>
 <select id="filter" aria-label="Filter by decision"><option value="">All eligible boxes</option></select>
 <select id="mode" aria-label="Right panel"><option value="candidate">Strongest raw candidate</option><option value="final">Final output after checks</option></select>
@@ -43,6 +43,13 @@ let list=rows, pos=0, zoom=false, request=0;
 rows.forEach((row,i)=>row.id=i+1);
 const n=rows.filter(row=>row.decision==='suggestion').length;
 $('coverage').textContent=rows.length+' eligible boxes · '+n+' suggested changes · '+(rows.length-n)+' unchanged';
+if(rows.length && 'independent' in rows[0]){
+ $('mode').add(new Option('Independent second pass','independent'),0);
+ $('mode').add(new Option('Search near the app box','guided'),1);
+ $('mode').value='independent';
+ $('description').textContent='Compare alternate locations. A candidate may highlight a normal feature, another defect or the background. Neither second pass changes the exported predictions.';
+ $('coverage').textContent=rows.length+' eligible boxes · '+n+' original rule changes';
+}
 for(const [code,[label]] of Object.entries(rules)){
  const total=rows.filter(row=>row.decision===code).length;
  if(total)$('filter').add(new Option(label+' ('+total+')',code))
@@ -59,6 +66,15 @@ function render(){
  $('reason').textContent=rules[row.decision][1];
  if(isRaw && right && row.decision!=='no_peak' && JSON.stringify(right)!==JSON.stringify(row.final)){
    $('reason').textContent+=' The raw box shown here was not applied.'
+ }
+ const mode=$('mode').value;
+ if(mode==='independent'||mode==='guided'){
+   const independent=mode==='independent';
+   const seed=independent?row.candidate:row.original;
+   const changed=JSON.stringify(seed)!==JSON.stringify(right);
+   $('title').textContent=independent?'Model only · second pass':'Model search near the app box';
+   $('status').textContent=!right?'No candidate.':changed?'Alternate box.':'Starting box retained.';
+   $('reason').textContent=independent?'The model chose the location using only the photo and inspected that area again.':'The model inspected the area around the app box. It can move, expand or tighten the box.';
  }
  image.onerror=()=>{
   if(request!==serial)return;

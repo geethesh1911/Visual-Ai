@@ -28,6 +28,19 @@ The `--compare` flag opens `compare.html` locally. If the browser does not open,
 
 Even with zero proposed changes, each evaluated box appears on this page. The decision filter groups reasons for keeping the original. `candidates.csv` records the strongest raw candidate per case in normalized x0, y0, x1, y1 coordinates. It leaves those fields empty if no peak exists. The terminal prints aggregate decision counts.
 
+### Compare independent and app-guided second passes
+
+Run `python scripts/plant_review.py --focus` to open the extended comparison. This is a slower, optional experiment. It preserves the original decision logic in `predictions.csv`. Each eligible case has a source box because the viewer needs a comparison. The independent model uses only image pixels to choose its target. If a photo has several app boxes, the independent result for that photo repeats.
+
+Use the middle dropdown to compare four views.
+
+- **Independent second pass** starts at the strongest region in the whole photo. It can disagree with the app entirely.
+- **Search near the app box** inspects the neighborhood of that specific app box. It can move, shrink or expand the box.
+- **Strongest raw candidate** shows the independent model before the second pass.
+- **Final output after checks** shows the existing conservative rule. The filter groups cases by this rule.
+
+Both experimental passes inspect an area around their respective starting box, keeping the start if no nearby candidate qualifies. `focus.csv` contains both sets of experimental coordinates. A changed box can be worse. Neither pass determines whether the part should be rejected.
+
 ### Blind comparison of changes
 
 For an unbiased vote, omit `--compare` and open `review.html` before viewing any labeled comparisons. This voting page only contains proposed changes.

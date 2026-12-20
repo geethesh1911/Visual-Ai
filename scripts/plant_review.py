@@ -17,6 +17,7 @@ import numpy as np
 
 from common import read_image, write_image
 from surface_boxes import decide, peaks
+from local_focus import focus
 
 HERE = Path(__file__).resolve().parent
 COORDS = ['x0','y0','x1','y1']
@@ -70,6 +71,8 @@ def main():
     ap.add_argument('--out', type=Path, default=Path('work/surface'))
     ap.add_argument('--compare', action='store_true',
                     help='Open the local comparison of all eligible boxes in your browser.')
+    ap.add_argument('--focus', action='store_true',
+                    help='Compare a second pass around the model and app boxes. Opens the comparison locally.')
     args = ap.parse_args()
     for path in (args.triage, args.pred, args.model):
         if not path.is_file():
@@ -91,6 +94,9 @@ def main():
     dest = args.out/datetime.now().strftime('%Y%m%d-%H%M%S-%f')
     dest.mkdir(parents=True)
     review, key, audit, comparisons, diagnostics = [], [], [], [], []
+    experiments = []
+    def infer(image):
+        return peaks(logits(engine, image))
     rand = random.SystemRandom()
     for number, (name, group) in enumerate(groups.items(), 1):
         paths = lookup[name]
@@ -123,7 +129,8 @@ def main():
                 if im is None:
                     reason = 'unreadable'
                 else:
-                    candidates = peaks(logits(engine, im))
+                    candidates = infer(im)
+                    cache = {(0, 0, im.shape[1], im.shape[0]): candidates}
                     filename = f'photos/p{rand.getrandbits(60):015x}.jpg'
                     h,w = im.shape[:2]
                     scale = min(1,1800/max(h,w))
@@ -134,6 +141,13 @@ def main():
                 strongest = candidates[0][1] if candidates else None
                 comparisons.append(dict(img=filename, original=box, candidate=strongest,
                                         final=new, decision=decision))
+                if args.focus:
+                    independent = focus(im, strongest, infer, cache)
+                    guided = focus(im, box, infer, cache)
+                    comparisons[-1].update(independent=independent, guided=guided)
+                    for mode, seed, result in [('independent',strongest,independent), ('guided',box,guided)]:
+                        experiments.append(dict(case=len(comparisons), mode=mode, changed=result!=seed,
+                                                **dict(zip(COORDS, result or [None]*4))))
                 diagnostics.append(dict(case=len(comparisons), row_id=row['row_id'],
                                         box_idx=row.get('box_idx'), decision=decision,
                                         **dict(zip(COORDS, strongest or [None]*4))))
@@ -153,6 +167,7 @@ def main():
     save(dest/'predictions.csv',predictions)
     save(dest/'audit.csv',audit)
     save(dest/'candidates.csv', diagnostics)
+    save(dest/'focus.csv', experiments)
     save(dest/'key.csv',key)
     template = (HERE/'review.html').read_text(encoding='utf-8')
     (dest/'review.html').write_text(template.replace('/*DATA*/[]',json.dumps(review)),encoding='utf-8')
@@ -167,7 +182,7 @@ def main():
         raise SystemExit('No box could be evaluated. Check audit.csv and run from the project root.')
     print('Box decisions', dict(Counter(r['decision'] for r in diagnostics)))
     print('Compare all eligible boxes', page.resolve())
-    if args.compare:
+    if args.compare or args.focus:
         import webbrowser
         webbrowser.open(page.resolve().as_uri())
 
