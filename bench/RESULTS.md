@@ -216,13 +216,15 @@ of the same part, then the test image. (Corrected: first logged as zero-referenc
 | dinov2-base map, 4 good refs | 0.185 | 13.3% (3-23%) | 0% |
 | dinov2-small + lighting, 4 good refs | 0.186 | 13.3% (3-27%) | 0% |
 | **Gemini robotics-ER-2, 1 ref** | **0.432** | **50.0% (33-67%)** | 33% |
+| Gemini robotics-ER-2, 0 refs (`--n-ref 0`, 29 of the 30) | 0.305 | 37.9% (21-55%) | 34% |
 
 Per bracket (Gemini vs base map, mIoU): black 0.53 vs 0.25, white 0.76 vs 0.23,
 brown 0.005 vs 0.07. Gemini returns no box on 9/10 brown brackets: those defects are
 bends and wrong parts (shape changes), which it does not treat as a box-able mark.
 
 First case where a VLM clearly beats the reference map on metal (CIs do not overlap),
-with fewer reference photos (1 vs 4). Zero-reference Gemini (`--n-ref 0`) not yet measured. Caveats: n=30, brackets only; MPDD is public, so exposure in
+with fewer reference photos (1 vs 4). With no reference photo at all it still beats the
+map (0.305 vs 0.185); one good photo of the part adds a lot (0.305 -> 0.432). Caveats: n=30, brackets only; MPDD is public, so exposure in
 pre-training cannot be ruled out. Remaining 30 (connector, plate, tubes) and sm90 run
 as quota allows.
 
