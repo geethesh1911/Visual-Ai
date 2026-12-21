@@ -1,59 +1,43 @@
-# Box-accuracy benchmark on public data
+# Localization benchmark
 
-Public datasets with pixel masks give exact reference boxes, so box methods can be
-compared without anyone drawing boxes. Use only public data here, never company images.
+Run commands from the repository root. The offline regression tests use NumPy and OpenCV.
 
-## Datasets
-
-| Dataset | Licence | Why | Download |
-|---|---|---|---|
-| MVTec AD 2 `sheet_metal` (also `can`) | CC BY-NC-SA 4.0 (research only) | Shiny textured metal, tiny scratches, 6 lighting conditions | https://www.mvtec.com/research-teaching/datasets/mvtec-ad-2/downloads |
-| VisA `pcb1`-`pcb4` | CC BY 4.0 | PCBs | https://amazon-visual-anomaly.s3.us-west-2.amazonaws.com/VisA_20220922.tar |
-| MVTec AD (`metal_nut`, `screw`) | CC BY-NC-SA 4.0 (research only) | Machined metal parts | https://www.mvtec.com/company/research/datasets/mvtec-ad |
-
-Put them under `bench_data/` (ignored by git).
-
-## Setup
-
-```
-pip install -r requirements.txt
-pip install torch torchvision --index-url https://download.pytorch.org/whl/cu124   # GPU; or .../whl/cpu
-pip install transformers accelerate requests
+```powershell
+python bench/test_review.py
 ```
 
-## Pipeline
+## Reproduce the comparison
 
-```
-# 1. manifest: test images, reference boxes from masks, 4 fixed good reference images per part type
-python bench/make_manifest.py --dataset mvtec2 --root bench_data/mvtec2 --categories sheet_metal --out bench_work/sheet_metal.jsonl
+Use the [MPDD dataset](https://github.com/stepanje/MPDD) and a separate environment with PyTorch, Transformers, safetensors, NumPy and OpenCV. The encoder uses `facebook/dinov2-small`. Training uses generated surfaces.
 
-# 2. methods (each writes predictions jsonl)
-python bench/trivial_boxes.py  --manifest bench_work/sheet_metal.jsonl --out bench_work/preds
-python bench/anomaly_boxes.py  --manifest bench_work/sheet_metal.jsonl --out bench_work/preds            # DINOv2 few-shot map
-python bench/run_vlm.py        --manifest bench_work/sheet_metal.jsonl --variant app --out bench_work/preds/vlm_app.jsonl
-python bench/run_vlm.py        --manifest ... --variant select --candidates bench_work/preds/<dino>_calibrated.jsonl --out ...
-
-# 3. box tightening (works on any predictions)
-python bench/tighten_map.py --pred bench_work/preds/vlm_app.jsonl --maps bench_work/preds/<dino>_maps --rel 0.3
-python bench/refine_sam.py  --manifest bench_work/sheet_metal.jsonl --pred bench_work/preds/vlm_app.jsonl
-
-# 4. score
-python bench/score.py --manifest bench_work/sheet_metal.jsonl --pred bench_work/preds/*.jsonl
+```powershell
+python bench/data.py --dataset mpdd --root bench_data/metal/MPDD --out bench_work/mpdd.jsonl --split
+python bench/train.py --out bench_work/weights
+$test = "bench_work/mpdd.test.jsonl"
+$weights = "bench_work/weights/head500.safetensors"
+python bench/benchmark.py --manifest $test --weights $weights --out bench_work/results
+python bench/benchmark.py --manifest $test --weights $weights --out bench_work/clutter --stress
 ```
 
-`run_vlm.py` reads `VLM_BASE_URL`, `VLM_API_KEY`, `VLM_MODEL` from the environment
-(Databricks: `https://<workspace-host>/serving-endpoints`, a personal access token,
-the endpoint name). Never put a token in a file that is committed.
+Each run saves predictions and prints paired scores. To rescore saved predictions, run `python bench/score.py $test bench_work/results`. For clutter, use `bench_work/clutter/paired.jsonl` as the manifest.
 
-## Metrics
+## Results
 
-Per defective image, `union_iou` is the IoU between the union of predicted boxes and
-the union of reference boxes. `mIoU` is its mean and `ACC@t` the share of images
-with `union_iou >= t`, in the spirit of the MMAD-BBox benchmark (AD-Copilot, 2026).
-Also reported: `mask_IoU` (boxes vs true defect pixels), `centre_hit`, one-to-one
-`inst_R@0.5`, `looseness` (predicted area / reference area, 1 = right size),
-`no_box` on defective images and `false_box` on good images.
+The existing split has 221 defective photos and 134 clean photos. Mean IoU measures the overlap between the unions of predicted and reference boxes on a 512 × 512 grid. The same images have been used for earlier comparisons.
 
-Loose metrics flatter bad boxes: on `sheet_metal` a fixed box over the image centre
-gets ACC@0.1 = 27% and a whole-image box "hits" every defect. Judge methods on
-mIoU, ACC@0.5 and looseness, and always print the trivial baselines next to them.
+| Method | Mean IoU | Photos at IoU ≥ 0.5 |
+| --- | ---: | ---: |
+| Full image | 0.3322 | 74 |
+| Full image with zoom | 0.3525 | 84 |
+| Background suppression | 0.3346 | 73 |
+| Background suppression with selective zoom | 0.3626 | 85 |
+
+The paired 95% interval for the mean gain over full-image zoom spans −0.0081 to +0.0280. Every method drew a box on all 134 clean images. These results describe candidate locations only.
+
+The stress test adds a band beside each original photo. With synthetic markings in the band, selective zoom put 23 box centers there versus 153 for full-image zoom. The design favors methods that downweight borders. Real defects near the frame can lose signal.
+
+## Optional reference model and export
+
+Use `bench/references.py` with `--tag base --light-aug --model facebook/dinov2-base` and the same manifest to generate reference maps. Supply the resulting `base_maps` folder to `benchmark.py --reference-maps` for the four-reference comparison.
+
+With ONNX and ONNX Runtime installed, `python bench/export_surface.py --weights $weights --out bench_work/surface.onnx` exports the network, checks its output against PyTorch and writes the matching NumPy index. Keep the model and index together.

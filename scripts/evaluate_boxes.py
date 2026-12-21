@@ -1,13 +1,7 @@
-"""Step 6: score boxes against the reference boxes you drew.
-
-Score the AI:
-    python scripts/evaluate_boxes.py --gt work/labels/labels_A.jsonl --pred work/predictions.csv
-Score annotator B against annotator A (the human ceiling):
-    python scripts/evaluate_boxes.py --gt work/labels/labels_A.jsonl --pred-labels work/labels/labels_B.jsonl
-Add --overlays work/eval_overlays to save images (green = reference, red = predicted).
-
-Only images labelled 'boxed' or 'no_defect' are scored ('unsure' is excluded).
+"""Compare app predictions or a second set of labels against saved reference boxes.
+Exclude images marked unsure. Use --overlays to inspect matches.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -51,7 +45,9 @@ def load_pred_csv(path, pick):
                 continue
         out[name] = {"boxes": boxes, "defect": g["defect"].iloc[0]}
     if dup:
-        print(f"[note] {dup} images have more than one AI result; using the {pick} one (--pick to change).")
+        print(
+            f"[note] {dup} images have more than one AI result; using the {pick} one (--pick to change)."
+        )
     return out
 
 
@@ -63,9 +59,12 @@ def score_image(gts, preds):
     best = [max((iou(g, p) for p in preds), default=0.0) for g in gts]
     r["sum_best_iou"] = float(sum(best))
     r["center_hits"] = sum(
-        any(g[0] <= (p[0] + p[2]) / 2 <= g[2] and g[1] <= (p[1] + p[3]) / 2 <= g[3] for p in preds) for g in gts)
-    r["loose_ratios"] = [area(preds[j]) / area(gts[i]) for i, j, _ in greedy_match(gts, preds, 0.1)
-                         if area(gts[i]) > 0]
+        any(g[0] <= (p[0] + p[2]) / 2 <= g[2] and g[1] <= (p[1] + p[3]) / 2 <= g[3] for p in preds)
+        for g in gts
+    )
+    r["loose_ratios"] = [
+        area(preds[j]) / area(gts[i]) for i, j, _ in greedy_match(gts, preds, 0.1) if area(gts[i]) > 0
+    ]
     return r
 
 
@@ -74,12 +73,19 @@ def summarise(per, label=""):
     clean = [p for p in per if p["status"] == "no_defect"]
     n_gt = sum(p["n_gt"] for p in boxed)
     n_pred_boxed = sum(p["n_pred"] for p in boxed)
-    res = {"group": label or "ALL", "images_with_defect": len(boxed), "images_no_defect": len(clean),
-           "reference_boxes": n_gt, "predicted_boxes_on_defect_images": n_pred_boxed}
+    res = {
+        "group": label or "ALL",
+        "images_with_defect": len(boxed),
+        "images_no_defect": len(clean),
+        "reference_boxes": n_gt,
+        "predicted_boxes_on_defect_images": n_pred_boxed,
+    }
     if n_gt:
         for t in THRESHOLDS:
             res[f"recall@IoU{t}"] = sum(p[f"tp@{t}"] for p in boxed) / n_gt
-        res["precision@IoU0.5"] = sum(p["tp@0.5"] for p in boxed) / n_pred_boxed if n_pred_boxed else float("nan")
+        res["precision@IoU0.5"] = (
+            sum(p["tp@0.5"] for p in boxed) / n_pred_boxed if n_pred_boxed else float("nan")
+        )
         res["mean_best_IoU"] = sum(p["sum_best_iou"] for p in boxed) / n_gt
         res["center_hit_rate"] = sum(p["center_hits"] for p in boxed) / n_gt
         ratios = [x for p in boxed for x in p["loose_ratios"]]
@@ -108,27 +114,38 @@ def bootstrap(per, n=1000, seed=0):
 def draw(out_dir, rec, preds):
     import cv2
     from common import read_image, write_image
+
     img = read_image(rec["path"])
     if img is None:
         return
     h, w = img.shape[:2]
     t = max(2, int(round(max(h, w) / 400)))
     for b in rec["nboxes"]:
-        cv2.rectangle(img, (int(b[0] * w), int(b[1] * h)), (int(b[2] * w), int(b[3] * h)), (0, 200, 0), t)
+        cv2.rectangle(
+            img, (int(b[0] * w), int(b[1] * h)), (int(b[2] * w), int(b[3] * h)), (0, 200, 0), t
+        )
     for b in preds:
-        cv2.rectangle(img, (int(b[0] * w), int(b[1] * h)), (int(b[2] * w), int(b[3] * h)), (0, 0, 255), t)
+        cv2.rectangle(
+            img, (int(b[0] * w), int(b[1] * h)), (int(b[2] * w), int(b[3] * h)), (0, 0, 255), t
+        )
     write_image(Path(out_dir) / rec["file"], img)
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     ap.add_argument("--gt", required=True, help="labels_X.jsonl used as the reference")
     src = ap.add_mutually_exclusive_group(required=True)
     src.add_argument("--pred", help="predictions.csv from extract_predictions.py")
     src.add_argument("--pred-labels", help="another annotator's labels_Y.jsonl")
     ap.add_argument("--pick", choices=["first", "last"], default="last")
-    ap.add_argument("--group-level", type=int, default=0,
-                    help="break results down by folder: 1 = parent folder, 2 = the folder above it, ...")
+    ap.add_argument(
+        "--group-level",
+        type=int,
+        default=0,
+        help="break results down by folder: 1 = parent folder, 2 = the folder above it, ...",
+    )
     ap.add_argument("--overlays", help="folder to save green/red comparison images")
     ap.add_argument("--out", default="work/eval")
     args = ap.parse_args()
@@ -137,8 +154,11 @@ def main():
     if args.pred:
         pred = load_pred_csv(args.pred, args.pick)
     else:
-        pred = {k: {"boxes": v["nboxes"], "defect": v["status"] == "boxed"}
-                for k, v in load_labels(args.pred_labels).items() if v["status"] in ("boxed", "no_defect")}
+        pred = {
+            k: {"boxes": v["nboxes"], "defect": v["status"] == "boxed"}
+            for k, v in load_labels(args.pred_labels).items()
+            if v["status"] in ("boxed", "no_defect")
+        }
 
     per, missing = [], 0
     for name, rec in gt.items():
@@ -161,7 +181,8 @@ def main():
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     pd.DataFrame([{k: v for k, v in p.items() if k != "loose_ratios"} for p in per]).to_csv(
-        out / "per_image.csv", index=False)
+        out / "per_image.csv", index=False
+    )
     rows = [summarise(per)]
     if args.group_level:
         for gname in sorted({p["group"] for p in per}):
@@ -169,7 +190,7 @@ def main():
     summary = pd.DataFrame(rows)
     summary.to_csv(out / "summary.csv", index=False)
 
-    print("=== SUMMARY (numbers only; safe to share) ===")
+    print("Evaluation summary")
     print(f"reference images without a prediction (skipped): {missing}")
     for k, v in rows[0].items():
         print(f"{k:<36}: {v:.3f}" if isinstance(v, float) else f"{k:<36}: {v}")

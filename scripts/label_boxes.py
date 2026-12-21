@@ -1,19 +1,8 @@
-"""Step 5: draw reference ("ground truth") boxes around real defects.
-
-Mouse: drag to draw a box around each defect. Draw it as tight as you can.
-Keys:
-  n or Enter = save this image's boxes and go to the next (needs at least one box)
-  x = no visible defect in this image        ?  = unsure / can't tell from the photo
-  u = undo last box     z = then drag to ZOOM into a region     r = reset zoom
-  s = skip without saving     p = show/hide the AI's boxes (off by default, to avoid bias)
-  q = quit (progress is saved; run again to resume)
-
-    python scripts/label_boxes.py --triage work/triage.csv --annotator A --sample 250
-    python scripts/label_boxes.py --images path/to/folder --annotator B --sample 250
-
-Use the same --sample and --seed for two people to get the same images, then compare
-them with evaluate_boxes.py (that agreement is the realistic ceiling for any model).
+"""Draw reference boxes and save labels locally.
+Drag to draw. Press n to save, x for clean, ? for unsure, u to undo and q to quit.
+Use z to zoom, r to reset, s to skip and p to toggle app boxes.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -38,8 +27,8 @@ class Labeler:
         self.img = img
         self.h, self.w = img.shape[:2]
         self.view = [0, 0, self.w, self.h]  # region of the original image on screen
-        self.boxes: list[list[int]] = []     # original-pixel boxes
-        self.ai = ai_boxes                   # normalised boxes
+        self.boxes: list[list[int]] = []  # original-pixel boxes
+        self.ai = ai_boxes  # normalised boxes
         self.show_ai = False
         self.zoom_mode = False
         self.drag = None
@@ -83,8 +72,11 @@ class Labeler:
         x0, y0, x1, y1 = self.view
         crop = self.img[y0:y1, x0:x1]
         s = self.scale()
-        disp = cv2.resize(crop, (max(1, int(crop.shape[1] * s)), max(1, int(crop.shape[0] * s))),
-                          interpolation=cv2.INTER_NEAREST if s > 2 else cv2.INTER_AREA)
+        disp = cv2.resize(
+            crop,
+            (max(1, int(crop.shape[1] * s)), max(1, int(crop.shape[0] * s))),
+            interpolation=cv2.INTER_NEAREST if s > 2 else cv2.INTER_AREA,
+        )
         if self.show_ai:
             for b in self.ai:
                 a = self.to_disp(b[0] * self.w, b[1] * self.h)
@@ -95,7 +87,9 @@ class Labeler:
         if self.drag and self.cur:
             col = (255, 200, 0) if self.zoom_mode else (0, 255, 0)
             cv2.rectangle(disp, self.to_disp(*self.drag), self.to_disp(*self.cur), col, 1)
-        bar = f"{header} | boxes {len(self.boxes)}" + (" | ZOOM: drag a region" if self.zoom_mode else "")
+        bar = f"{header} | boxes {len(self.boxes)}" + (
+            " | ZOOM: drag a region" if self.zoom_mode else ""
+        )
         if self.view != [0, 0, self.w, self.h]:
             bar += " | zoomed (r=reset)"
         if self.msg:
@@ -114,12 +108,16 @@ def load_ai(pred_path):
     out = {}
     for _, g in df.groupby("row_id"):  # later rows overwrite earlier ones for the same image
         name = str(g["image_name"].iloc[0]).strip().lower()
-        out[name] = g.dropna(subset=["x0"])[["x0", "y0", "x1", "y1"]].values.tolist() if "x0" in g else []
+        out[name] = (
+            g.dropna(subset=["x0"])[["x0", "y0", "x1", "y1"]].values.tolist() if "x0" in g else []
+        )
     return out
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     src = ap.add_mutually_exclusive_group(required=True)
     src.add_argument("--triage", help="triage.csv: uses only images marked 'keep'")
     src.add_argument("--images", nargs="+", help="image folders")
@@ -128,8 +126,11 @@ def main():
     ap.add_argument("--sample", type=int, default=0, help="label a random subset of this size (0 = all)")
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--pred", help="predictions.csv, enables the p key to show AI boxes")
-    ap.add_argument("--only-with-pred", action="store_true",
-                    help="label only images that have an AI result in --pred (so every label can be scored)")
+    ap.add_argument(
+        "--only-with-pred",
+        action="store_true",
+        help="label only images that have an AI result in --pred (so every label can be scored)",
+    )
     ap.add_argument("--ignore-exif", action="store_true")
     args = ap.parse_args()
 
@@ -199,14 +200,21 @@ def main():
                 break
             if status == "skip":
                 continue
-            rec = {"path": str(p), "file": p.name, "width": L.w, "height": L.h, "status": status,
-                   "boxes": L.boxes if status == "boxed" else [], "annotator": args.annotator,
-                   "time": datetime.now().isoformat(timespec="seconds")}
+            rec = {
+                "path": str(p),
+                "file": p.name,
+                "width": L.w,
+                "height": L.h,
+                "status": status,
+                "boxes": L.boxes if status == "boxed" else [],
+                "annotator": args.annotator,
+                "time": datetime.now().isoformat(timespec="seconds"),
+            }
             f.write(json.dumps(rec) + "\n")
             f.flush()
     cv2.destroyAllWindows()
     lines = [json.loads(x) for x in out.read_text(encoding="utf-8").splitlines() if x.strip()]
-    print("\n=== SUMMARY (counts only; safe to share) ===")
+    print("\nSummary")
     print(pd.Series([r["status"] for r in lines]).value_counts().to_string())
     print(f"boxes drawn: {sum(len(r['boxes']) for r in lines)}")
 

@@ -1,4 +1,0 @@
-numpy>=1.24
-opencv-python>=4.8,<5
-# Optional accelerator on older interpreters. Python 3.15 uses the NumPy backend.
-onnxruntime>=1.20,<2; python_version < "3.15"

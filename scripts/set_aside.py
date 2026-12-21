@@ -1,20 +1,7 @@
-"""Move images with a given triage decision out of the image folders (nothing is deleted).
-
-Typical use: you pressed 'd' in triage.py for images with drawn marks (scribbles, text,
-circles, boxes). triage.py stores 'd' as "duplicate", and it also marks exact byte-for-byte
-copies "duplicate" by itself. With --audit, those automatic copies are skipped, so only the
-images you pressed 'd' on are moved.
-
-    # 1. see what would move (moves nothing)
-    python scripts/set_aside.py --triage work/triage.csv --audit work/audit/audit.csv
-    # 2. move them
-    python scripts/set_aside.py --triage work/triage.csv --audit work/audit/audit.csv --go
-    # undo: move everything back, using the log written in step 2
-    python scripts/set_aside.py --undo work/set_aside/moved.csv --go
-
-Their triage.csv rows are relabelled "annotated", so the other scripts treat them as
-"has drawn marks" and never as test images.
+"""Preview files with a given triage decision. Use --go to move them.
+Restore moved files with --undo work/set_aside/moved.csv --go.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -34,14 +21,22 @@ def unique_dest(folder: Path, name: str) -> Path:
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     ap.add_argument("--triage", default="work/triage.csv")
     ap.add_argument("--audit", help="audit.csv: skip images the audit found to be exact copies")
-    ap.add_argument("--decision", default="duplicate", help="which decision to move (default: duplicate = 'd')")
+    ap.add_argument(
+        "--decision", default="duplicate", help="which decision to move (default: duplicate = 'd')"
+    )
     ap.add_argument("--to", default="work/set_aside", help="folder to move them into")
-    ap.add_argument("--keep-label", action="store_true", help="do not relabel them 'annotated' in triage.csv")
+    ap.add_argument(
+        "--keep-label", action="store_true", help="do not relabel them 'annotated' in triage.csv"
+    )
     ap.add_argument("--undo", help="moved.csv from an earlier run: move those files back")
-    ap.add_argument("--go", action="store_true", help="actually move files (default: only show what would move)")
+    ap.add_argument(
+        "--go", action="store_true", help="actually move files (default: only show what would move)"
+    )
     a = ap.parse_args()
 
     if a.undo:

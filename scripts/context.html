@@ -39,7 +39,13 @@ const $=id=>document.getElementById(id), key='local-review-'+data.run;
 let labels={},persistent=true;
 try{labels=JSON.parse(localStorage.getItem(key)||'{}')}catch{persistent=false}
 let list=data.items,pos=0,hidden=!!data.blind,image=null,start=null,temp=null;
-const row=()=>list[pos], predictions=(it,k)=>k==='app'?it.app:it[k]?[it[k]]:[];
+const row=()=>list[pos];
+const predictions=(it,k)=>['app','guided','tightened'].includes(k)?it[k]:it[k]?[it[k]]:[];
+if ('focused' in data.items[0]) {
+  $('base').add(new Option('Previous full image + zoom', 'focused'));
+  $('base').add(new Option('Zoom near app boxes', 'guided'));
+  $('base').add(new Option('Tightened app boxes', 'tightened'));
+}
 function unionIoU(a,b){
   // Integrate rectangles exactly over strips with constant coverage.
   const all=[...a,...b], edges=k=>[...new Set(all.flatMap(r=>[r[k],r[k+2]]))].sort((x,y)=>x-y);

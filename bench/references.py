@@ -1,21 +1,8 @@
-"""Few-shot anomaly-map boxes (AnomalyDINO-style, training-free).
-
-For each test image: DINOv2 patch features are compared with the patch features of
-a few good reference images of the same part (nearest-neighbour cosine distance).
-Patches unlike anything in the good references light up. The map is smoothed and
-turned into boxes.
-
-Two box rules:
-  calibrated  threshold learned from the good references only (leave-one-out),
-              so a good image can get no box. Honest; no test labels used.
-  peak        assume the image is defective (as when the app already flagged it)
-              and box the region around the strongest peak (>= REL * max).
-
-Reference: Damm et al., "AnomalyDINO: Boosting Patch-based Few-shot Anomaly
-Detection with DINOv2", WACV 2025.
-
-    python bench/anomaly_boxes.py --manifest bench_work/visa_pcb.jsonl --out bench_work/preds
+"""Build DINOv2 anomaly maps from known-good reference images.
+The calibrated threshold uses leave-one-out scores. The peak method always
+searches for the strongest location. See AnomalyDINO (Damm et al., WACV 2025).
 """
+
 import argparse
 import json
 import time
@@ -40,7 +27,9 @@ class Featurizer:
         self.layers = layers  # e.g. [6, 9]: concatenate these hidden layers instead of the last one
         self.clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)) if clahe else None
         self.side = side
-        self.tile = tile  # >0: cut into square tiles of `side` px (at this scale: short side -> tile*side)
+        self.tile = (
+            tile  # >0: cut into square tiles of `side` px (at this scale: short side -> tile*side)
+        )
         self.patch = self.model.config.patch_size
 
     def load(self, path):
@@ -56,7 +45,9 @@ class Featurizer:
         if not self.layers:
             return self.model(pixel_values=x).last_hidden_state[0, 1:]
         hs = self.model(pixel_values=x, output_hidden_states=True).hidden_states
-        return torch.cat([torch.nn.functional.normalize(hs[l][0, 1:], dim=-1) for l in self.layers], dim=-1)
+        return torch.cat(
+            [torch.nn.functional.normalize(hs[l][0, 1:], dim=-1) for l in self.layers], dim=-1
+        )
 
     @torch.no_grad()
     def __call__(self, rgb):
@@ -75,14 +66,16 @@ class Featurizer:
         gh, gw = max(t, round(h * s / p)), max(t, round(w * s / p))
         x = cv2.resize(rgb, (gw * p, gh * p), interpolation=cv2.INTER_AREA)
         x = ((x.astype(np.float32) / 255 - MEAN) / STD).transpose(2, 0, 1)
-        out = torch.zeros(gh, gw, self.model.config.hidden_size * (len(self.layers) if self.layers else 1))
+        out = torch.zeros(
+            gh, gw, self.model.config.hidden_size * (len(self.layers) if self.layers else 1)
+        )
         ys = list(range(0, gh - t + 1, t)) + ([gh - t] if gh % t else [])
         xs = list(range(0, gw - t + 1, t)) + ([gw - t] if gw % t else [])
         for y in ys:
             for x0 in xs:
-                crop = x[:, y * p:(y + t) * p, x0 * p:(x0 + t) * p][None]
+                crop = x[:, y * p : (y + t) * p, x0 * p : (x0 + t) * p][None]
                 f = self.embed(torch.from_numpy(np.ascontiguousarray(crop)).to(self.dev))
-                out[y:y + t, x0:x0 + t] = f.reshape(t, t, -1).float().cpu()
+                out[y : y + t, x0 : x0 + t] = f.reshape(t, t, -1).float().cpu()
         f = torch.nn.functional.normalize(out.reshape(gh * gw, -1).to(self.dev), dim=-1)
         return f, (gh, gw)
 
@@ -104,8 +97,8 @@ def nn_dist(f, bank, chunk=2048):
     for i in range(0, f.shape[0], chunk):
         best = torch.full((min(chunk, f.shape[0] - i),), -1.0, device=f.device)
         for j in range(0, bank.shape[0], 32768):
-            best = torch.maximum(best, (f[i:i + chunk] @ bank[j:j + 32768].T).max(dim=1).values)
-        out[i:i + chunk] = 1 - best
+            best = torch.maximum(best, (f[i : i + chunk] @ bank[j : j + 32768].T).max(dim=1).values)
+        out[i : i + chunk] = 1 - best
     return out.cpu().numpy()
 
 
@@ -141,7 +134,7 @@ def augment(rgb, geo=True, light=False):
     if light:
         x = rgb.astype(np.float32) / 255
         for g in (0.5, 2.0):  # gamma: brighter / darker
-            yield (np.clip(x ** g, 0, 1) * 255).astype(np.uint8)
+            yield (np.clip(x**g, 0, 1) * 255).astype(np.uint8)
         m = x.mean()
         for c in (0.6, 1.5):  # contrast around the mean
             yield (np.clip((x - m) * c + m, 0, 1) * 255).astype(np.uint8)
@@ -160,7 +153,9 @@ def main():
     ap.add_argument("--clahe", action="store_true", help="local contrast normalisation of all images")
     ap.add_argument("--layers", help="comma-separated hidden layers to concatenate, e.g. 6,9")
     ap.add_argument("--rel", type=float, default=0.5, help="peak rule: keep pixels >= rel*max")
-    ap.add_argument("--q", type=float, default=0.999, help="calibrated rule: quantile of good-reference scores")
+    ap.add_argument(
+        "--q", type=float, default=0.999, help="calibrated rule: quantile of good-reference scores"
+    )
     ap.add_argument("--margin", type=float, default=1.1)
     ap.add_argument("--tag", default="")
     ap.add_argument("--limit", type=int)
@@ -169,11 +164,16 @@ def main():
     items = [json.loads(l) for l in open(a.manifest) if l.strip()][: a.limit]
     layers = [int(v) for v in a.layers.split(",")] if a.layers else None
     fz = Featurizer(a.model, a.side, a.tile, layers, a.clahe)
-    tag = a.tag or f"dino_{a.model.split('-')[-1]}_{a.side}{'_t'+str(a.tile) if a.tile else ''}_k{a.n_ref}{'' if a.no_aug else '_aug'}{'_light' if a.light_aug else ''}{'_clahe' if a.clahe else ''}{'_L'+a.layers.replace(',','-') if a.layers else ''}"
-    out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
+    tag = (
+        a.tag
+        or f"dino_{a.model.split('-')[-1]}_{a.side}{'_t' + str(a.tile) if a.tile else ''}_k{a.n_ref}{'' if a.no_aug else '_aug'}{'_light' if a.light_aug else ''}{'_clahe' if a.clahe else ''}{'_L' + a.layers.replace(',', '-') if a.layers else ''}"
+    )
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
     f_cal = open(out / f"{tag}_calibrated.jsonl", "w")
     f_peak = open(out / f"{tag}_peak.jsonl", "w")
-    maps_dir = out / f"{tag}_maps"; maps_dir.mkdir(exist_ok=True)
+    maps_dir = out / f"{tag}_maps"
+    maps_dir.mkdir(exist_ok=True)
 
     banks, thr = {}, {}
     t0 = time.time()
@@ -188,8 +188,13 @@ def main():
             # leave-one-out on the references: how far are good patches from other good images?
             scores = []
             for j, fs in enumerate(feats):
-                others = torch.cat([f for k, g in enumerate(feats) if k != j for f in g]) if len(feats) > 1 else banks[key]
-                rgb = fz.load(it["refs"][j]); f, grid = fz(rgb)
+                others = (
+                    torch.cat([f for k, g in enumerate(feats) if k != j for f in g])
+                    if len(feats) > 1
+                    else banks[key]
+                )
+                rgb = fz.load(it["refs"][j])
+                f, grid = fz(rgb)
                 scores.append(to_map(nn_dist(f, others), grid))
             thr[key] = float(np.quantile(np.stack(scores), a.q)) * a.margin
         f, grid = fz(fz.load(it["image"]))
@@ -200,9 +205,10 @@ def main():
         f_cal.write(json.dumps({"id": it["id"], "boxes": cal}) + "\n")
         f_peak.write(json.dumps({"id": it["id"], "boxes": peak}) + "\n")
         if (i + 1) % 25 == 0:
-            print(f"{i+1}/{len(items)}  {(time.time()-t0)/(i+1):.2f}s/img", flush=True)
-    f_cal.close(); f_peak.close()
-    print(f"done: {out/(tag+'_calibrated.jsonl')}, {out/(tag+'_peak.jsonl')}")
+            print(f"{i + 1}/{len(items)}  {(time.time() - t0) / (i + 1):.2f}s/img", flush=True)
+    f_cal.close()
+    f_peak.close()
+    print(f"done: {out / (tag + '_calibrated.jsonl')}, {out / (tag + '_peak.jsonl')}")
 
 
 if __name__ == "__main__":

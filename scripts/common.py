@@ -1,4 +1,5 @@
 """Shared helpers: finding images, reading them safely, parsing boxes, IoU."""
+
 from __future__ import annotations
 
 import ast
@@ -38,8 +39,10 @@ def index_by_name(paths: list[Path]) -> dict[str, Path]:
             continue
         idx[key] = p
     if clashes:
-        print(f"[warn] {clashes} image files share a file name with another; only the first is used.",
-              file=sys.stderr)
+        print(
+            f"[warn] {clashes} image files share a file name with another; only the first is used.",
+            file=sys.stderr,
+        )
     return idx
 
 
@@ -107,8 +110,11 @@ def as_box_list(value) -> list[list[float]] | None:
     boxes = []
     for b in v:
         if isinstance(b, dict):
-            keys = [("x0", "y0", "x1", "y1"), ("xmin", "ymin", "xmax", "ymax"),
-                    ("left", "top", "right", "bottom")]
+            keys = [
+                ("x0", "y0", "x1", "y1"),
+                ("xmin", "ymin", "xmax", "ymax"),
+                ("left", "top", "right", "bottom"),
+            ]
             for k in keys:
                 if all(kk in b for kk in k):
                     b = [b[kk] for kk in k]
@@ -148,8 +154,9 @@ def area(b) -> float:
 
 def greedy_match(gts, preds, thr: float):
     """One-to-one match by highest IoU first. Returns list of (gt_i, pred_j, iou)."""
-    pairs = sorted(((iou(g, p), i, j) for i, g in enumerate(gts) for j, p in enumerate(preds)),
-                   reverse=True)
+    pairs = sorted(
+        ((iou(g, p), i, j) for i, g in enumerate(gts) for j, p in enumerate(preds)), reverse=True
+    )
     used_g, used_p, out = set(), set(), []
     for v, i, j in pairs:
         if v < thr or v <= 0:
