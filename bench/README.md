@@ -1,14 +1,6 @@
 # Localization benchmark
 
-Run commands from the repository root. The offline regression tests use NumPy and OpenCV.
-
-```powershell
-python bench/test_review.py
-```
-
-## Reproduce the comparison
-
-Use the [MPDD dataset](https://github.com/stepanje/MPDD) and a separate environment with PyTorch, Transformers, safetensors, NumPy and OpenCV. The encoder uses `facebook/dinov2-small`. Training uses generated surfaces.
+Run the commands from the repository root. Use the [MPDD dataset](https://github.com/stepanje/MPDD) and a separate environment with PyTorch, Transformers, safetensors, NumPy and OpenCV. The encoder uses `facebook/dinov2-small`. Training uses generated surfaces.
 
 ```powershell
 python bench/data.py --dataset mpdd --root bench_data/metal/MPDD --out bench_work/mpdd.jsonl --split

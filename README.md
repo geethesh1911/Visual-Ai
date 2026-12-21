@@ -40,6 +40,6 @@ Use `--audit-only` to stop after scanning. Resume with `python scripts/triage.py
 - `scripts/label_boxes.py` saves reference labels for use with `scripts/evaluate_boxes.py`.
 - `scripts/set_aside.py` previews file moves and supports undo from a move log.
 - `model/` contains the CPU model, weight index and license.
-- [Benchmarks and tests](bench/README.md) cover localization and background clutter.
+- [Benchmarks](bench/README.md) cover localization and background clutter.
 
 The older review and experiment scripts are available in [the previous version](https://github.com/geethesh1911/Visual-Ai/tree/43cc3ec4e60c6b55efd31a934c4a6e5bd8fdf5a4).
