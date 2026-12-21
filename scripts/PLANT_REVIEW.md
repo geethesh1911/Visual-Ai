@@ -1,5 +1,53 @@
 # Offline review of proposed box changes
 
+## Independent search with background suppression
+
+From the repository root with NumPy and OpenCV installed, run the following.
+
+```powershell
+git pull --ff-only origin main
+python scripts/context_review.py
+```
+
+The script runs locally with the bundled weights and NumPy backend. It reads
+`work/triage.csv` and `work/predictions.csv`. Each uniquely matched kept photo
+with a valid app box appears once, including all its distinct app boxes.
+The independent model never receives these coordinates. It compares visual
+features in the interior and border, downweights background-like patches
+and uses an extra crop for strong responses. A part near the edge may lose
+signal. A strong response can be a reflection, marking or normal detail.
+
+The comparison opens automatically. Reopen `work/context/<run>/compare.html`
+in the same browser to resume. The right panel is the new candidate. Switch
+the left between the previous full-image candidate, the app and the new
+method before zoom. The two overlap filters show where the new box has zero
+intersection with the named source. They identify disagreements only.
+The script leaves the original CSVs alone. `index.csv` links cases to local
+paths and normalized coordinates. Keep the page, previews and index private.
+
+### Score a separate sample
+
+Run `python scripts/context_review.py --all --blind` to start with boxes hidden.
+This also includes uniquely named kept photos with no valid app boxes, even
+when there is no matching prediction row. Confirm the names and orientation
+match before interpreting missing detections. Use a representative sample,
+including clean images. Reviewing only disagreements will bias the scores.
+
+1. Stay on **All photos**. Drag around each defect, mark clean if verified,
+   or skip an uncertain photo. Use the arrow keys to move between photos.
+2. Choose **Show comparison** after marking. Green outlines show your references.
+   The page scores the union of the boxes against the union of your marks
+   using exact rectangle areas. The public benchmark uses a raster approximation.
+   A missing prediction on a marked defect gets zero. Each method also shows
+   how many marked-clean photos received boxes. The independent model returns
+   at most one candidate, which can miss other defects.
+3. Choose **Save aggregate scores** to save counts and scores across every
+   reviewed photo. The file omits images, paths, IDs and coordinates.
+   The browser attempts to save marks locally for this run. Browser restrictions,
+   clearing storage or opening a different run may make marks unavailable.
+
+## Earlier box tightening workflow
+
 From the Visual-Ai project root with its Python environment active, run the following in PowerShell.
 
 ```powershell

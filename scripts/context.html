@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Local inspection | Box comparison</title>
+<style>
+*{box-sizing:border-box}body{background:#0c141a;color:#edf4f7;max-width:1540px;margin:0 auto;padding:20px 3%;font:15px/1.45 system-ui}
+header,nav,footer{display:flex;gap:10px 14px;align-items:center;flex-wrap:wrap}header{justify-content:space-between}
+h1{font-size:22px;margin:0}p,small{color:#b1c3ce;margin:6px 0 14px}
+button,select{background:#1c2a34;border:1px solid #405866;padding:7px 11px;color:inherit;font:inherit;border-radius:6px;cursor:pointer}
+button:hover,select:hover{border-color:#88d7dc}button:disabled{opacity:.42}#blind{background:#124f51}
+main{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:12px 0}
+figure{margin:0;min-width:0}figcaption{font-weight:600;margin-bottom:6px;color:#ffbc77}#right{color:#53e4dc}
+canvas{display:block;background:#05090d;width:100%;height:52vh;touch-action:none}
+.blind main{grid-template-columns:1fr}.blind figure:last-child{display:none}.blind canvas{cursor:crosshair}.blind #left{color:#bbef84}
+footer{justify-content:center;margin-bottom:12px}#stats{padding:12px;background:#17252d;border-radius:6px}#status{margin-left:auto}
+@media(max-width:720px){main{grid-template-columns:1fr}canvas{height:32vh}.blind canvas{height:53vh}}
+</style>
+<header><h1>Part inspection</h1><div id="progress"></div></header>
+<p>Local review only. The model proposes a location even on clean parts. A changed location may be worse.</p>
+<nav>
+<select id="filter" aria-label="Photo selection"><option value="all">All photos</option><option value="apart">No overlap with app</option><option value="moved">No overlap with previous</option><option value="noapp">No app boxes</option></select>
+<select id="base" aria-label="Comparison"><option value="raw">Previous full image</option><option value="app">App boxes</option><option value="seed">Before selective zoom</option></select>
+<button id="blind">Hide boxes and mark defects</button>
+<span id="status"></span>
+</nav>
+<main>
+<figure><figcaption id="left"></figcaption><canvas id="a"></canvas></figure>
+<figure><figcaption id="right">New candidate</figcaption><canvas id="b"></canvas></figure>
+</main>
+<footer><button id="prev">← Previous</button><span id="count"></span><button id="next">Next →</button>
+<button id="undo">Undo mark</button><button id="clean">Mark clean</button><button id="clear">Clear review</button>
+<button id="export">Save aggregate scores</button></footer>
+<div id="stats"></div>
+<p id="hint"></p>
+<script>
+const data=/*DATA*/null;
+const $=id=>document.getElementById(id), key='local-review-'+data.run;
+let labels={},persistent=true;
+try{labels=JSON.parse(localStorage.getItem(key)||'{}')}catch{persistent=false}
+let list=data.items,pos=0,hidden=!!data.blind,image=null,start=null,temp=null;
+const row=()=>list[pos], predictions=(it,k)=>k==='app'?it.app:it[k]?[it[k]]:[];
+function unionIoU(a,b){
+  // Integrate rectangles exactly over strips with constant coverage.
+  const all=[...a,...b], edges=k=>[...new Set(all.flatMap(r=>[r[k],r[k+2]]))].sort((x,y)=>x-y);
+  const xs=edges(0),ys=edges(1);
+  let both=0,any=0;
+  for(let i=1;i<xs.length;i++)for(let j=1;j<ys.length;j++){
+    const hit=boxes=>boxes.some(([x,y,u,v])=>x<=xs[i-1]&&u>=xs[i]&&y<=ys[j-1]&&v>=ys[j]);
+    const l=hit(a),r=hit(b),area=(xs[i]-xs[i-1])*(ys[j]-ys[j-1]);
+    if(l||r)any+=area;
+    if(l&&r)both+=area;
+  }
+  return any?both/any:0;
+}
+function scores(){
+  const marked=data.items.filter(it=>Array.isArray(labels[it.id]));
+  const positive=marked.filter(it=>labels[it.id].length),clean=marked.filter(it=>!labels[it.id].length);
+  const summary={photos:data.items.length,reviewed:marked.length,positive:positive.length,clean:clean.length};
+  for(const k of ['app','raw','result']){
+    const vals=positive.map(it=>unionIoU(labels[it.id],predictions(it,k)));
+    summary[k]={mean_iou:vals.length?+(vals.reduce((a,b)=>a+b,0)/vals.length).toFixed(4):null,
+                hits_50:vals.filter(x=>x>=.5).length,clean_with_box:clean.filter(it=>predictions(it,k).length).length};
+  }
+  return summary;
+}
+function stats(){
+  const s=scores();
+  $('progress').textContent=s.reviewed+' / '+s.photos+' reviewed';
+  $('stats').textContent='All reviewed photos · '+s.positive+' with defects · '+s.clean+' clean'+
+    (hidden||!s.reviewed?'':[['app','App'],['raw','Previous'],['result','New']].map(([k,title])=>
+      '   |   '+title+'   '+(s[k].mean_iou??'—')+' mean IoU, '+s[k].hits_50+' hits ≥ 0.5, '+s[k].clean_with_box+' on clean').join(''));
+  $('export').disabled=!s.reviewed;
+  $('hint').textContent=(hidden?'Drag a tight rectangle around each visible defect. Mark clean only if sure. Skip uncertain cases. ':'Green shows your marks. Choose the app or previous model on the left. ')+
+    (persistent?'Reviews are saved in this browser when local storage is available. ':'Browser storage unavailable. Save scores before closing. ')+
+    'Scores include all reviewed photos across filters. Missing boxes count as misses on defects.';
+}
+function transform(c){
+  const w=c.width,h=c.height,scale=Math.min(w/image.width,h/image.height);
+  const sw=image.width*scale,sh=image.height*scale;
+  return [(w-sw)/2,(h-sh)/2,sw,sh];
+}
+function paint(){
+  const it=row();
+  for(const id of ['a','b']){
+    const c=$(id),ctx=c.getContext('2d'),ratio=devicePixelRatio;
+    c.width=Math.round(c.clientWidth*ratio); c.height=Math.round(c.clientHeight*ratio);
+    if(!it||!image||!image.naturalWidth||!c.width)continue;
+    const [l,t,w,h]=transform(c);
+    ctx.drawImage(image,l,t,w,h);
+    function box([x,y,u,v],color){
+      ctx.beginPath();ctx.rect(l+w*x,t+h*y,w*(u-x),h*(v-y));
+      ctx.strokeStyle='#101820';ctx.lineWidth=4*ratio;ctx.stroke();
+      ctx.strokeStyle=color;ctx.lineWidth=2*ratio;ctx.stroke();
+    }
+    if(!hidden)predictions(it,id==='a'?$('base').value:'result').forEach(b=>box(b,id==='a'?'#ffbc77':'#53e4dc'));
+    for(const b of labels[it.id]||[])box(b,'#bbef84');
+    if(temp)box(temp,'#bbef84');
+  }
+}
+function render(){
+  const it=row(),ref=labels[it?.id];
+  $('count').textContent=it?(pos+1)+' / '+list.length+' · Photo '+it.id:'No matching photos';
+  $('prev').disabled=pos===0;$('next').disabled=pos+1>=list.length;
+  $('clean').disabled=!hidden||!it||!image?.naturalWidth||!!ref?.length;
+  $('clear').disabled=!ref;$('undo').disabled=!ref?.length;
+  $('status').textContent=ref?(ref.length?ref.length+' marked':'Marked clean'):'Unreviewed';
+  $('base').disabled=hidden;
+  $('left').textContent=hidden?'Reference · drag to mark':$('base').selectedOptions[0].textContent+
+    (it&&!predictions(it,$('base').value).length?' · no box':'');
+  $('right').textContent='New candidate'+(it?.zoom?' · zoom checked':'')+(it&&!it.result?' · no box':'');
+  $('blind').textContent=hidden?'Show comparison':'Hide boxes and mark defects';
+  document.body.classList.toggle('blind',hidden);
+  paint();stats();
+}
+function load(){
+  image=null;start=temp=null;
+  if(row()){
+    const im=image=new Image();
+    im.onload=()=>{if(im===image)render()};
+    im.onerror=()=>{if(im===image)$('status').textContent='Missing preview'};
+    im.src=row().img;
+  }
+  render();
+}
+function save(ref){
+  if(!row())return;
+  if(ref)labels[row().id]=ref;else delete labels[row().id];
+  try{localStorage.setItem(key,JSON.stringify(labels))}catch{persistent=false}
+  render();
+}
+function point(e){
+  const c=$('a'),rect=c.getBoundingClientRect(),[l,t,w,h]=transform(c);
+  return [((e.clientX-rect.left)*c.width/rect.width-l)/w,((e.clientY-rect.top)*c.height/rect.height-t)/h];
+}
+$('a').onpointerdown=e=>{
+  if(!hidden||!image?.naturalWidth||e.button!==0)return;
+  const p=point(e);if(p.some(x=>x<0||x>1))return;
+  start=p;$('a').setPointerCapture(e.pointerId);
+};
+$('a').onpointermove=e=>{
+  if(!start)return;
+  const [x,y]=point(e).map(v=>Math.min(1,Math.max(0,v))),[a,b]=start;
+  temp=[Math.min(a,x),Math.min(b,y),Math.max(a,x),Math.max(b,y)];paint();
+};
+$('a').onpointerup=e=>{
+  if(!start)return;
+  $('a').onpointermove(e);const b=temp;temp=start=null;
+  if(b[2]-b[0]>.002&&b[3]-b[1]>.002)save([...(labels[row().id]||[]),b]);else paint();
+};
+$('a').onpointercancel=()=>{temp=start=null;paint()};
+$('undo').onclick=()=>{const a=labels[row().id];save(a.length>1?a.slice(0,-1):null)};
+$('clear').onclick=()=>save(null);
+$('clean').onclick=()=>save([]);
+$('prev').onclick=()=>{if(pos>0){pos--;load()}};
+$('next').onclick=()=>{if(pos+1<list.length){pos++;load()}};
+$('base').onchange=render;
+$('blind').onclick=()=>{hidden=!hidden;start=temp=null;render()};
+$('filter').onchange=()=>{
+  const f=$('filter').value;
+  list=data.items.filter(it=>f==='all'||(f==='noapp'?!it.app.length:it[f]));
+  if(f==='apart')$('base').value='app';
+  if(f==='moved')$('base').value='raw';
+  pos=0;load();
+};
+$('export').onclick=()=>{
+  const url=URL.createObjectURL(new Blob([JSON.stringify(scores(),null,2)],{type:'application/json'}));
+  const a=document.createElement('a');a.href=url;a.download='aggregate-scores.json';a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),3000);
+};
+window.onresize=paint;
+window.onkeydown=e=>{
+  if(e.target.tagName==='SELECT')return;
+  if(e.key==='ArrowLeft')$('prev').click();
+  if(e.key==='ArrowRight')$('next').click();
+};
+load();
+</script>
+</html>

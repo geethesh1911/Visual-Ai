@@ -61,7 +61,7 @@ class SurfaceNumpy:
         self.position = resized.reshape(1024,384)
         self.cls = (w['net.0.model.embeddings.cls_token'] + w['cls_position']).reshape(1,384)
 
-    def _view(self, rgb):
+    def _view(self, rgb, with_tokens=False):
         w = self.w
         image = (rgb.astype('f') / 255 - w['net.0.mean']) / w['net.0.std']
         patches = image.reshape(32,14,32,14,3).transpose(0,2,4,1,3).reshape(1024,-1)
@@ -84,7 +84,18 @@ class SurfaceNumpy:
         windows = np.lib.stride_tricks.sliding_window_view(padded, (3,3), axis=(0,1))
         y = windows.reshape(1024,-1) @ w['head.weight'].reshape(64,-1).T + w['head.bias']
         y = _gelu(y) @ w['net.1.decode.6.weight'].reshape(64) + w['net.1.decode.6.bias']
-        return y.reshape(32,32)
+        logits = y.reshape(32,32)
+        if with_tokens:
+            return logits, features[1].reshape(32,32,384)
+        return logits
 
     def predict(self, rgb):
         return (self._view(rgb) + self._view(rgb[:, ::-1])[:, ::-1]) * .5
+
+    def predict_context(self, rgb):
+        from part_context import context_map, contextualize
+        a, tokens = self._view(rgb, with_tokens=True)
+        b, flipped = self._view(rgb[:, ::-1], with_tokens=True)
+        raw = (a + b[:, ::-1]) * .5
+        context = context_map((tokens + flipped[:, ::-1]) * .5)
+        return raw, contextualize(raw, context)

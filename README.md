@@ -3,6 +3,16 @@
 Tools to clean an inspection image set, draw reference boxes, and measure how accurate
 a model's defect bounding boxes are.
 
+## Compare independent boxes offline
+
+With the original photos, `work/triage.csv` and `work/predictions.csv` available,
+run `python scripts/context_review.py` from this directory. The browser opens a
+local comparison of the previous full-image response, the app boxes and the
+new candidate. Select **No overlap with app** to inspect disagreements first.
+Use `--all --blind` to include kept photos without boxes and mark defects
+before revealing predictions. See the [review guide](scripts/PLANT_REVIEW.md).
+This experiment can propose a box on a clean part. Keep it out of pass/fail decisions.
+
 ## Review existing boxes on the work PC
 
 From the repository root with your Python environment active, run these commands.

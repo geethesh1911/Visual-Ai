@@ -1,5 +1,62 @@
 # Metal defect boxes | December 2026
 
+## Single-image background suppression and selective zoom
+
+The offline comparison uses visual similarity to the border and interior to reduce
+the prominence of likely background features. This experiment draws on the
+background-discovery idea in [FOUND](https://openaccess.thecvf.com/content/CVPR2023/papers/Simeoni_Unsupervised_Object_Localization_Observing_the_Background_To_Discover_Objects_CVPR_2023_paper.pdf).
+It uses a different estimator. It averages mirrored DINOv2 block 9 features,
+projects each patch along the difference of the two means and retains at least
+20% of the original contrast. A response of at least 5 on the original logit
+scale after weighting triggers the crop pass. This threshold controls zoom only.
+
+On the existing MPDD test split, 221 photos contain defects. This split has
+been evaluated in previous iterations. All four variants below use zero reference images.
+
+| Candidate | Mean IoU | Photos at IoU ≥ 0.5 | Clean photos with boxes |
+|---|---:|---:|---:|
+| Original | 0.3322 | 74 | 134/134 |
+| Original plus zoom | 0.3525 | 84 | 134/134 |
+| Background suppression | 0.3346 | 73 | 134/134 |
+| Background suppression plus selective zoom | 0.3626 | 85 | 134/134 |
+
+The paired 95% bootstrap interval for mean gain over the original plus zoom
+was −0.0081 to +0.0280. The result remains uncertain. Tubes gained from
+0.3678 to 0.4671 while black brackets fell from 0.2480 to 0.1777.
+For the 37 photos with at least one defect center within the outer 20% of
+either axis, mean IoU fell from 0.1021 to 0.0883. The experiment targets
+localization on suspected defects. Using it to reject parts would flag all clean examples.
+
+### Stress test
+
+Each defective photo got a band one quarter of the original short dimension
+on one side. The plain control uses gray. The clutter version adds strokes,
+a stripe and a square pattern in the band. No original pixels were covered.
+Both variants rescale the same way when fed into the network.
+
+| Band | Original plus zoom mIoU | New mIoU | Centers in added band, previous → new |
+|---|---:|---:|---:|
+| Plain | 0.3091 | 0.3352 | 5 → 0 |
+| Clutter | 0.1725 | 0.3208 | 153 → 23 |
+
+These are synthetic distractions at the edge of the frame. This design
+favors methods with a border prior. In-frame labels, fixtures and specular
+highlights remain separate failure modes. The counts describe 221 public
+photos per condition. They do not measure performance on production photos.
+
+Run after generating the manifests and classifier weights described below.
+
+```powershell
+$test = "bench_work/mpdd.test.jsonl"
+$head = "bench_work/forge/head500.safetensors"
+python bench/context_bench.py --manifest $test --weights $head --out bench_work/context-eval
+python bench/context_scores.py $test bench_work/context-eval
+python bench/context_stress.py $test bench_work/clutter-test
+$pairs = "bench_work/clutter-test/paired.jsonl"
+python bench/context_bench.py --manifest $pairs --weights $head --out bench_work/clutter-test
+python bench/context_scores.py $pairs bench_work/clutter-test
+```
+
 ## What improved
 
 On the [MPDD metal parts dataset](https://github.com/stepanje/MPDD), the new four-reference method raised mean box overlap from **0.3764 to 0.4221**. The number of defective photos that reached 0.5 overlap went from **109 to 129 of 282**. The new single-photo method more than doubled the score of the earlier local method that needed no references. It remains weak on brackets.
